@@ -60,6 +60,19 @@ body{touch-action:none;overscroll-behavior:none;-webkit-user-select:none;-webkit
  .touch #guide,.touch #tip{top:max(66px,calc(env(safe-area-inset-top) + 52px));left:50%}
 }
 @media(max-width:345px){#previews button{padding:0 7px}}
+#previews svg{display:none}
+#pad .playing{background:#fff2be;color:#354727}
+#pad #attack,#pad #power{bottom:calc(var(--unit) + 12px);right:0}
+#pad #power{right:calc(var(--unit) + 13px)}
+#pad #roll,#pad #toss{bottom:calc(2 * var(--unit) + 24px)}
+@media(min-aspect-ratio:6/5) and (min-width:480px){
+ #pad #roll,#pad #toss{bottom:calc(var(--unit) + 12px)}
+ #pad #attack,#pad #power{right:calc(2 * var(--unit) + 26px);bottom:0}
+ #pad #power{bottom:calc(var(--unit) + 12px)}
+}
+@media(max-height:450px) and (max-width:479px){
+ .touch #pad{--unit:48px}
+}
 </style>
 <body>
 <div id="pad">
@@ -82,9 +95,9 @@ body{touch-action:none;overscroll-behavior:none;-webkit-user-select:none;-webkit
 <button id="smile" title="表情 B" aria-label="表情"><svg width="28" height="28" viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="14" cy="14" r="11"/><path d="M9 11v1m10-1v1M9 17q5 6 10 0"/></svg></button>
 <div id="moods" hidden></div>
 <div id="previews" role="group" aria-label="动作预览">
- <button type="button">猪攻击</button>
+ <button type="button" id="attack"><svg viewBox="0 0 24 24"><path d="m13 2-9 12h7l-1 8 10-13h-8Z"/></svg>猪攻击</button>
  <button type="button">猪委屈</button>
- <button type="button">猪强化</button>
+ <button type="button" id="power"><svg viewBox="0 0 24 24"><path d="m11 3 2.5 7L20 12l-6.5 2-2.5 7-2.5-7L2 12l6.5-2ZM19 2v5m-2.5-2.5h5"/></svg>猪强化</button>
 </div>
 </div>
 <script>/* The MIT License
@@ -4876,6 +4889,7 @@ for(let i=0;i<106;i++){
 }
 // Keep the existing trees intact. Place fruit against the actual lower faces of
 // each crown, without advancing the meadow's random sequence.
+const orchards=[],wholeMelons=[];
 const appleGeo=new T.IcosahedronGeometry(1,2),appleLeaf=new T.IcosahedronGeometry(1,1);
 for(let i=0,p=appleGeo.attributes.position;i<p.count;i++){
  let x=p.getX(i),y=p.getY(i),z=p.getZ(i),w=1+.13*y;
@@ -4886,9 +4900,13 @@ function fruitPart(geo,tone,x,y,z,w,h,d,rz=0){
  dummy.position.set(x,y,z);dummy.rotation.set(0,0,rz);dummy.scale.set(w,h,d);
  dummy.updateMatrix();
  if(!batches.has(geo))batches.set(geo,[]);
- batches.get(geo).push([dummy.matrix.clone(),color(tone)])
+ let part=[dummy.matrix.clone(),color(tone)];
+ batches.get(geo).push(part);return part
 }
 function hangApples(x,y,z,s,canopy,hash){
+ let tree={x,y,z,s,canopy,fruit:[],hits:0,shake:0};
+ orchards.push(tree);
+ for(let part of canopy)part.dynamic=true;
  let vertices=[],pos=crown.attributes.position;
  for(let [matrix] of canopy)for(let i=0;i<pos.count;i++)vertices.push(new V().fromBufferAttribute(pos,i).applyMatrix4(matrix));
  let count=x===-7&&z===6?4:2+floor(hash*100)%3;
@@ -4904,10 +4922,12 @@ function hangApples(x,y,z,s,canopy,hash){
   }
   if(!Number.isFinite(low))continue;
   let r=(.202+.016*cos(i*4))*s,stem=s*(.102+.059*(i%3)),cy=low-stem-r*.81;
-  fruitPart(appleGeo,[0xf54935,0xe63227,0xff5436,0xeb3224][i],u,cy,v,r,r*.97,r);
-  fruitPart(trunk,0x663e20,u,low-stem*.5,v,.023*s,stem+.14*s,.023*s);
+  let pieces=[fruitPart(appleGeo,[0xf54935,0xe63227,0xff5436,0xeb3224][i],u,cy,v,r,r*.97,r),
+  fruitPart(trunk,0x663e20,u,low-stem*.5,v,.023*s,stem+.14*s,.023*s)];
   let dir=i%2?1:-1;
-  fruitPart(appleLeaf,0x98c843,u+dir*.085*s,cy+r*.96,v,.117*s,.038*s,.064*s,dir*.41)
+  pieces.push(fruitPart(appleLeaf,0x98c843,u+dir*.085*s,cy+r*.96,v,.117*s,.038*s,.064*s,dir*.41));
+  for(let part of pieces)part.dynamic=true;
+  tree.fruit.push(pieces)
  }
 }
 function tree(x,z,s){
@@ -4926,7 +4946,7 @@ function tree(x,z,s){
  add(crown,shade,x+dx,y+h+range(-.52,.35)*s+(j<5?0:1.17*s),z+dz,range(1.3,1.92)*s,range(1.13,1.84)*s,1.63*s,range(-.45,.45))
  }
  let hash=abs(sin(x*47.23+z*19.47)*921.27)%1;
- if(tone===0x42883c&&s>=1&&(hash<.26||(x===-7&&z===6))){
+ if(max(abs(x),abs(z))<=149&&tone===0x42883c&&s>=1&&(hash<.26||(x===-7&&z===6))){
   hangApples(x,y,z,s,batches.get(crown).slice(-8),hash)
  }
 }
@@ -4958,7 +4978,7 @@ for(let [g,all] of batches){
  if(!cells.has(k))cells.set(k,[]);cells.get(k).push(item)}
  for(let items of cells.values()){
  let o=new T.InstancedMesh(g,new T.MeshLambertMaterial({flatShading:true}),items.length);
- items.forEach(([m,c],i)=>{o.setMatrixAt(i,m);o.setColorAt(i,c)});scene.add(o);o.castShadow=o.receiveShadow=true;
+ items.forEach(([m,c],i)=>{o.setMatrixAt(i,m);o.setColorAt(i,c);if(items[i].dynamic)Object.assign(items[i],{batch:o,slot:i})});scene.add(o);o.castShadow=o.receiveShadow=true;
  if(g!==pebble){o.computeBoundingSphere();treesNear.push(o)}
  }
 }
@@ -5119,9 +5139,9 @@ for(let i=0;i<1060;i++)spawn();
 // Build all three bite silhouettes once and share them across the meadow.
 const foodMat=new T.MeshStandardMaterial({vertexColors:true,roughness:.92});
 function vegetable(kind,bites){
- const sweet=kind==='sweet',length=sweet?.65:.5,start=bites/3,center=(1+start)*.5;
+ const apple=kind==='apple',sweet=kind==='sweet',length=apple?.405:sweet?.65:.5,start=bites/3,center=(1+start)*.5;
  const pts=[],rgb=[],idx=[],cols=32,rows=24;
- let cross=t=>(sweet?.143:.174)*max(0,sin(PI*t))**(sweet?.69:.39);
+ let cross=t=>apple?.222*(.9+.2*t)*max(0,4*t*(1-t))**.41:(sweet?.143:.174)*max(0,sin(PI*t))**(sweet?.69:.39);
  for(let j=0;j<=rows;j++){
   let t=mix(start,1,.5-.5*cos(PI*j/rows));
   let r=cross(t),bend=sweet?.073*sin(PI*t):.014*cos(PI*t*2);
@@ -5130,20 +5150,20 @@ function vegetable(kind,bites){
    let rad=r*(1+.033*cos(a*3+7*t)+.032*sin(13*t-a)-.048*max(0,spot)**8);
    let y=length*(t-center)+(bites?.009*(cos(4*a)+.4*sin(7*a))*max(0,1-(t-start)*12):0);
    pts.push(bend+rad*cos(a),y,rad*sin(a)*.91);
-   let c=color(sweet?0xbd5060:0xe2ac62).lerp(color(sweet?0x953249:0xa36934),.085+.68*max(0,spot)**12);
+   let c=apple?color(0xf13931).lerp(color(0xff8a39),.17*(1+cos(a+3*t))):color(sweet?0xbd5060:0xe2ac62).lerp(color(sweet?0x953249:0xa36934),.085+.68*max(0,spot)**12);
    rgb.push(...c.toArray());
    if(j){let b=j*cols+i,k=j*cols+(i+1)%cols;idx.push(b-cols,b,k,b-cols,k,k-cols)}
   }
  }
  if(bites){
-  let cap=pts.length/3,c=color(sweet?0xffaa40:0xffe3a0);
+  let cap=pts.length/3,c=color(apple?0xffedbf:sweet?0xffaa40:0xffe3a0);
   pts.push(sweet?.073*sin(PI*start):0,length*(start-center)+.013,0);rgb.push(...c.toArray());
   for(let i=0;i<cols;i++){pts.push(...pts.slice(i*3,i*3+3));rgb.push(...c.toArray());idx.push(cap,cap+1+i,cap+1+(i+1)%cols)}
  }
  let geo=new T.BufferGeometry();geo.setIndex(idx);
  geo.setAttribute('position',new T.Float32BufferAttribute(pts,3));geo.setAttribute('color',new T.Float32BufferAttribute(rgb,3));geo.computeVertexNormals();
  let contacts=Array.from({length:7},(_,i)=>{let t=mix(start,1,i/6);return [(t-center)*length,cross(t)]});
- return {geo,contacts,fraction:1-start}
+ return {geo,contacts,fraction:1-start,center:apple?.25-length*(1-center):0}
 }
 function watermelonSlice(bites){
  let pts=[],rgb=[],norm=[],start=-.34+bites*.68/3,center=(start+.34)/2;
@@ -5184,6 +5204,7 @@ function watermelonSlice(bites){
  return {geo,contacts,fraction:1-bites/3}
 }
 const foods={
+ apple:{name:'苹果',offset:.10,crumb:0xffe8ad,stages:[0,1,2].map(i=>vegetable('apple',i))},
  potato:{name:'土豆',offset:.105,crumb:0xffdb96,stages:[0,1,2].map(i=>vegetable('potato',i))},
  sweet:{name:'红薯',offset:.045,crumb:0xffa849,stages:[0,1,2].map(i=>vegetable('sweet',i))},
  slice:{name:'西瓜片',offset:.075,crumb:0xff5154,stages:[0,1,2].map(watermelonSlice)}
@@ -5204,7 +5225,8 @@ for(let i=0,p=melonGeo.attributes.position;i<p.count;i++){
 }
 melonGeo.setAttribute('color',new T.Float32BufferAttribute(melonRGB,3));
 function wholeMelon(x,z,r){
- let fruit=group(scene,x,height(x,z)+r*.88,z);fruit.rotation.y=x;
+ let fruit=group(scene,x,height(x,z)+r,z);fruit.rotation.y=x;
+ wholeMelons.push({g:fruit,r,state:'loose'});
  ball(fruit,foodMat,0,0,0,r,r,r,melonGeo);
  tube(fruit,0x577933,[[0,r*.97,0],[.018,r+.044,0],[.064,r+.064,0]],.019)
 }
@@ -5212,6 +5234,111 @@ for(let [x,z] of [[-2.5,.35],[1.57,.64],[3.4,-1.45],[-4.7,4.14],[7.3,-3.7]])scat
 for(let [x,z] of [[-.15,-3.25],[-3.4,1.6],[3.55,2.92],[-6.8,-2.1],[4.7,-5.5]])scatterFood('potato',x,z,z*.36);
 for(let [x,z] of [[2.14,-.94],[-2.88,2.96],[4.25,.35],[-5.75,3.42],[.84,4.5]])scatterFood('sweet',x,z,x*.4);
 wholeMelon(2.48,.07,.42);wholeMelon(-4.25,3.52,.38);wholeMelon(7.85,-4.4,.47);
+// Keep the original instance matrices as rest poses, including the short stems.
+function shiftPart(part,x,z,remove=false){
+ let m=dummy.matrix.copy(part[0]);
+ if(remove)m.makeScale(0,0,0);
+ else {m.elements[12]+=x;m.elements[14]+=z}
+ part.batch.setMatrixAt(part.slot,m);part.batch.instanceMatrix.needsUpdate=true
+}
+function dropApple(tree){
+ let parts=tree.fruit.pop(),p=new V().setFromMatrixPosition(parts[0][0]);
+ for(let part of parts)shiftPart(part,0,0,true);
+ let g=group(),food=foods.apple,root=mesh(g,food.stages[0].geo,foodMat),leaves=group(g);
+ ball(leaves,0x754127,.008,.027,0,.015,.062,.015,trunk).rotation.z=-.22;
+ ball(leaves,0x8ac443,.061,.052,0,.079,.024,.045,appleLeaf).rotation.z=.37;
+ let o={g,root,food,leaves,kind:'apple',bites:0};
+ roots.push(o);showPortion(o);
+ fly(o,p,new V(p.x-tree.x,0,p.z-tree.z).normalize().multiplyScalar(.37))
+}
+const flutter=[];
+function strikeTree(){
+ if(airborne)return;
+ let p=player.position,dir=forward(),tree=null,best=Infinity;
+ for(let a of orchards){
+  let dx=a.x-p.x,dz=a.z-p.z,along=dx*dir.x+dz*dir.z,side=abs(dx*dir.z-dz*dir.x);
+  if(along>0&&along<1.56+.34*a.s&&side<.49+.34*a.s&&along<best&&along>=side){
+   tree=a;best=along
+  }
+ }
+ if(!tree)return;
+ tree.shake=.85;tree.dir=dir;
+ sound(146,65,.125);
+ for(let i=0;i<7;i++){
+  let a=tau*(i+Math.random()*.52)/7,r=(1.4+Math.random())*tree.s;
+  let leaf=ball(scene,i%2?0x74ab36:0xa1c947,tree.x+r*sin(a),tree.y+(3+Math.random())*tree.s,tree.z+r*cos(a),.135,.026,.072,appleLeaf);
+  flutter.push({leaf,a,t:0})
+ }
+ if(++tree.hits>1&&tree.fruit.length)dropApple(tree)
+}
+function swayTrees(dt){
+ for(let tree of orchards){
+  if(!tree.shake)continue;
+  tree.shake=max(0,tree.shake-dt);
+  let t=.85-tree.shake,k=(tree.shake/.85)**2,d=tree.dir;
+  let sway=.19*k*sin(t*23);
+  for(let part of tree.canopy)shiftPart(part,d.x*sway,d.z*sway);
+  tree.fruit.forEach((pieces,i)=>{
+   let swing=.105*k*sin(31*t+i*.56);
+   for(let j=0;j<3;j++){
+    let w=sway+(j===1?.5:1)*swing;
+    shiftPart(pieces[j],d.x*w,d.z*w)
+   }
+  })
+ }
+ for(let i=flutter.length-1;i>=0;i--){
+  let f=flutter[i],p=f.leaf.position,t=f.t+=dt;
+  p.x+=cos(5*t+f.a)*dt;p.z+=sin(4*t+f.a)*dt;p.y-=dt*(1.7+.48*t);
+  f.leaf.rotation.set(t*5,f.a+3*t,t*4+f.a);
+  if(p.y<=height(p.x,p.z)+.05){scene.remove(f.leaf);f.leaf.material.dispose();flutter.splice(i,1)}
+ }
+}
+// Horizontal contact only. A loose snack slides, a melon rolls without kicking up.
+function nudge(p,dx,dz,size,dt,ignore){
+ let step=hypot(dx,dz);
+ if(step<.00001||dt<=0)return;
+ function contact(o){
+  if(o===ignore||o.state!=='loose')return;
+  let q=o.g.position,x=q.x-p.x,z=q.z-p.z,r=o.r||.19,reach=.64*size+r;
+  if(x*x+z*z>reach*reach||p.y>q.y+r+.13)return;
+  let d=hypot(x,z)||1,nx=x/d,nz=z/d;
+  let closing=(dx*nx+dz*nz)/dt;
+  if(closing<=.01)return;
+  let v=o.slide||(o.slide=new V());
+  let add=max(0,min(7,closing*1.07)-v.x*nx-v.z*nz);
+  v.x+=nx*add;v.z+=nz*add;v.clampLength(0,7)
+ }
+ for(let o of roots)contact(o);
+ for(let o of wholeMelons)contact(o)
+}
+function slideFood(o,dt){
+ let v=o.slide;
+ if(!v)return;
+ if(o.state!=='loose'||v.lengthSq()<.002){o.slide=null;return}
+ let g=o.g,p=g.position,x=p.x,z=p.z;
+ p.x=clamp(x+v.x*dt,-149,149);p.z=clamp(z+v.z*dt,-149,149);
+ for(let a of obstacles){
+  let dx=p.x-a.x,dz=p.z-a.z,r=a.r+(o.r||.2);
+  if(dx*dx+dz*dz>=r*r)continue;
+  let d=hypot(dx,dz)||1;
+  p.x=a.x+dx*r/d;p.z=a.z+dz*r/d;
+  let vn=min(0,(v.x*dx+v.z*dz)/d);
+  v.x-=dx/d*vn;v.z-=dz/d*vn
+ }
+ if(o.r){
+  let dist=hypot(p.x-x,p.z-z);
+  if(dist>0)g.rotateOnWorldAxis(unitSpin.set(p.z-z,0,x-p.x).normalize(),dist/o.r);
+  p.y=height(p.x,p.z)+o.r
+ }else{
+  axisY.copy(upAxis).applyQuaternion(g.quaternion);
+  let y=-Infinity;
+  for(let [k,r] of (o.food?.stages||portions)[o.bites].contacts){
+   y=max(y,height(p.x+axisY.x*k,p.z+axisY.z*k)+r+.009-axisY.y*k)
+  }
+  p.y=y
+ }
+ v.multiplyScalar(Math.exp(-(o.r?5:11)*dt))
+}
 const outlineMat=new T.MeshBasicMaterial({color:0xfffee1,side:T.BackSide});
 function outline(o,on){
  if(!o)return;
@@ -5455,10 +5582,13 @@ function ready(){
 }
 function reset(){clearPads();chargeStart=null;keys.clear();down=drag=false;lastCursor=null;cancel()}
 const canvas=renderer.domElement;
-const instructions='<kbd>点击画面</kbd> 自由视角　<kbd>WASD</kbd> 移动　<kbd>Shift</kbd> 疾跑　<kbd>空格</kbd> 跳跃　滚轮缩放　<kbd>B</kbd> 表情　<kbd>F1</kbd> 隐藏';
+const instructions='<kbd>点击画面</kbd> 自由视角　<kbd>WASD</kbd> 移动　<kbd>Shift</kbd> 疾跑　<kbd>空格</kbd> 跳跃　滚轮缩放　<kbd>F</kbd> 撞树　<kbd>B</kbd> 表情　<kbd>F1</kbd> 隐藏';
 const fingers=new Map(),stick={x:0,y:0};
 let sprint=false;
+const previewButtons=Array.from($('previews').querySelectorAll('button'));
 function touchMode(on){
+ if(on)$('pad').append($('attack'),$('power'));
+ else $('previews').append(...previewButtons);
  touch=on;document.body.classList.toggle('touch',on);
  $('guide').innerHTML=on?'左侧摇杆移动　滑动画面转向　双指缩放':instructions;
  resize()
@@ -5477,7 +5607,7 @@ function clearPads(){
  for(let b of $('pad').querySelectorAll('button'))b.classList.remove('pressed')
 }
 window.addEventListener('pointerdown',e=>{
- if(e.target.closest('#moods,#smile,#previews'))return;
+ if(e.target.closest('#moods,#smile,#previews,#attack,#power'))return;
  $('moods').hidden=true;
  if(e.pointerType==='mouse'||e.pointerType==='')return;
  if(!touch)touchMode(true);
@@ -5575,6 +5705,7 @@ window.addEventListener('keydown',e=>{
  if(e.repeat)return;
  keys.add(e.code);
  if(e.code==='Escape')chargeStart=null;
+ if(e.code==='KeyF')$('attack').click();
  if(e.code==='KeyR')roll();
  if(e.code==='KeyQ')beginThrow();
  if(e.code==='KeyE')interact()
@@ -5894,6 +6025,7 @@ function walkHerd(dt){
    if(delta>limit){x=mix(p.x,x,limit/delta);z=mix(p.z,z,limit/delta)}
    speed=min(delta,limit)/max(.001,dt)
   }
+  nudge(p,x-p.x,z-p.z,root.scale.x,dt,seeking);
   p.set(x,height(x,z),z);
   if(blocked||!staying&&pig.wait<=0&&hypot(goal.x-x,goal.z-z)<.12){
    goal.copy(p);pig.wait=blocked?.35:1.2+Math.random()*3.4
@@ -6057,7 +6189,7 @@ function drawBurst(t,power){
  }
  rayPositions.needsUpdate=true
 }
-const previewButtons=Array.from($('previews').querySelectorAll('button'));
+
 const pendingPreviews=[];
 let preview=null;
 previewButtons.forEach((button,index)=>button.onclick=()=>{
@@ -6077,6 +6209,9 @@ function playPreview(dt){
  }
  if(!preview)return null;
  const clip=previewClips[preview.index],t=preview.time+=dt;
+ if(preview.index===0&&!preview.struck&&t>=.16){
+  preview.struck=true;strikeTree()
+ }
  if(t>=clip.seconds){
   previewButtons[preview.index].classList.remove('playing');
   preview=null;return null
@@ -6142,7 +6277,12 @@ function emote(expression){
 }
 function update(dt){
  elapsed+=dt;hint-=dt;kick=max(0,kick-dt*3);bite=max(0,bite-dt*3.6);
- move(dt);view(dt);emote(playPreview(dt));walkHerd(dt);select();
+ move(dt);view(dt);emote(playPreview(dt));swayTrees(dt);
+ if(!airborne&&!pulling)nudge(player.position,player.position.x-previousPosition.x,player.position.z-previousPosition.z,1,dt);
+ walkHerd(dt);
+ for(let o of roots)slideFood(o,dt);
+ for(let o of wholeMelons)slideFood(o,dt);
+ select();
  if(pulling){
  pull=min(1,pull+dt);pulling.g.position.y=height(pulling.x,pulling.z)-.035+portions[0].center+.185*pull;pulling.g.rotation.z=.067*sin(elapsed*42);
  if(pull>=1)release()
