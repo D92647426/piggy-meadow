@@ -35,6 +35,20 @@ body{touch-action:none;overscroll-behavior:none;-webkit-user-select:none;-webkit
 .touch #action{font-size:13px}
 .touch #aim{width:38px;height:38px}
 @media(max-width:360px){.touch #pad{--unit:52px;left:12px;right:12px}}
+#smile,#moods{position:absolute;pointer-events:auto;top:max(14px,env(safe-area-inset-top));left:max(14px,env(safe-area-inset-left));border:1px solid #fff9dc9e;background:#193630ad;color:#fffdf1;border-radius:22px}
+#smile{width:44px;height:44px;display:grid;place-items:center;cursor:pointer}
+#moods{top:max(65px,calc(env(safe-area-inset-top) + 51px));padding:6px;display:grid;grid-template-columns:repeat(2,1fr);gap:3px}
+#moods[hidden]{display:none}
+#moods button{color:inherit;font:600 14px system-ui;border:0;background:transparent;padding:11px;border-radius:16px;cursor:pointer}
+#moods button:hover,#moods button:active{background:#ffffff36}
+#moods button:first-child{grid-column:span 2}
+#hud:has(#moods:not([hidden])) :is(#guide,#tip,#aim,#action){visibility:hidden}
+@media(orientation:landscape) and (max-height:520px){
+ .touch #moods{top:12px;left:max(74px,calc(env(safe-area-inset-left) + 58px));grid-template-columns:repeat(4,1fr);background:#17362eee}
+ .touch #moods button{padding:11px 7px}
+}
+@media(max-width:360px){.touch #guide,.touch #tip{letter-spacing:-.4px;padding:4px 6px}}
+@media(max-width:395px){.touch #guide,.touch #tip{font-size:11px;left:56%}}
 </style>
 <body>
 <div id="pad">
@@ -54,6 +68,8 @@ body{touch-action:none;overscroll-behavior:none;-webkit-user-select:none;-webkit
 <circle id="progress" cx="24" cy="24" r="22" fill="none" stroke="#fffac7" stroke-width="3" stroke-linecap="round" pathLength="100" stroke-dasharray="0 101" transform="rotate(-90 24 24)"/>
 </svg>
 <div id="action"></div><div id="tip"></div><div id="guide"></div>
+<button id="smile" title="表情 B" aria-label="表情"><svg width="28" height="28" viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="14" cy="14" r="11"/><path d="M9 11v1m10-1v1M9 17q5 6 10 0"/></svg></button>
+<div id="moods" hidden></div>
 </div>
 <script>/* The MIT License
 
@@ -4490,6 +4506,7 @@ function poseSkin(bob){
  xyz[i+1]=y+leg*(raise*.093+.084*airPose);
  xyz[i+2]=z*c-x*s+step*bob*(.128-.05*abs(twist))-leg*z*.105*airPose;
  norm[i]=baseNormals[i]*c+baseNormals[i+2]*s;
+ norm[i+1]=baseNormals[i+1];
  norm[i+2]=baseNormals[i+2]*c-baseNormals[i]*s
  }
  skinGeo.attributes.position.needsUpdate=skinGeo.attributes.normal.needsUpdate=true
@@ -4702,29 +4719,72 @@ function wallow(dt){
   w.ring.scale.setScalar(.05+w.age*w.size);
   w.ring.material.opacity=.78*max(0,1-w.age)
  }
- let t=rollTime;
- if(t<0)return;
- let smooth=T.MathUtils.smoothstep;
- let back=smooth(t,.15,.65)-smooth(t,2.02,2.54);
- let wiggle=sin((t-.65)*12)*back*back,angle=PI*back+.36*wiggle;
- body.rotation.z=angle;
- body.rotation.x=.065*back*sin(10*t);
- body.position.x=-.49*sin(angle);
- blob.position.x=body.position.x;
- body.position.y=.732-.246*back-.087*sin(angle)**2-.075*sin(PI*clamp(t/.15))+.083*sin(PI*clamp((t-.16)/.34));
- body.scale.y=1-.09*sin(PI*clamp(t/.15));
- tail.rotation.x+=.18*wiggle;
- for(let i=0;i<eyes.length;i++){
-  eyes[i].scale.setScalar(1);eyes[i].children[0].visible=back<.6;lids[i].visible=back>=.6
+ if(rollTime>=0)rollPose(dt)
+}
+// Front and hind legs share the skin, but have separate kick timing.
+function rollSkin(t,back,press,tuck){
+ const smooth=T.MathUtils.smoothstep;
+ const swipe=u=>smooth(u,.82,1.09)-1.93*smooth(u,1.28,1.55)+1.88*smooth(u,1.8,2.06)-.95*smooth(u,2.22,2.43);
+ let swing=swipe(t),hind=swipe(t-.087);
+ let xyz=skinGeo.attributes.position.array,norm=skinGeo.attributes.normal.array;
+ let crook=-.105*swing*back;
+ face.rotation.y=crook;
+ let legs=[];
+ for(let j=0;j<4;j++){
+  let side=j%2?1:-1,front=j>1,beat=swipe(t-(front?0:.087)-.036*side);
+  let flick=sin(17*t+side*.75+(front?0:2.15))*back;
+  let a=.55*beat+.115*flick+side*(.092*back-.21*tuck);
+  legs.push({c:cos(a),s:sin(a),draw:.077*tuck+back*(.021+.03*flick),kick:.064*flick})
  }
- for(let beat of [.38,.81,1.34,1.87,2.31])if(t<=beat&&t+dt>beat){
-  splash(new V(body.position.x,0,0).applyQuaternion(player.quaternion).add(player.position),beat===.38||beat===2.31?1:.84);
-  tailBounce.v+=3;for(let ear of ears)ear.flap.v-=3
+ for(let i=0;i<rest.length;i+=3){
+  let x=rest[i],y=rest[i+1],z=rest[i+2],leg=legWeights[i/3];
+  let a=crook*smooth(z,-.27,.53)*(1-leg),c=cos(a),s=sin(a);
+  let u=x*c+z*s,v=y,w=z*c-x*s;
+  let nx=baseNormals[i]*c+baseNormals[i+2]*s,ny=baseNormals[i+1];
+  if(leg>0){
+   let l=legs[(x>0?1:0)+(z>0?2:0)],dx=x-Math.sign(x)*.274,dy=y+.38;
+   u+=leg*((l.c-1)*dx-l.s*dy);
+   v+=leg*(l.s*dx+(l.c-1)*dy+l.draw);
+   w+=leg*l.kick;
+   let n=nx;nx+=leg*((l.c-1)*nx-l.s*ny);ny+=leg*(l.s*n+(l.c-1)*ny)
+  }
+  // Hold the upper back in contact while the softer belly follows the legs.
+  let belly=smooth(-y,.02,.42);
+  u+=.046*belly*back*mix(hind,swing,smooth(z,-.5,.5));
+  if(v>.32&&back>0){
+   let depth=smooth(v,.32,.56)*back;
+   v-=depth*(.037+.018*press);
+   u*=1+.06*depth
+  }
+  xyz[i]=u;xyz[i+1]=v;xyz[i+2]=w;
+  norm[i]=nx;norm[i+1]=ny;norm[i+2]=baseNormals[i+2]*c-baseNormals[i]*s
  }
- rollTime+=dt;
- if(rollTime>=2.56){
-  rollTime=-1;blob.position.x=body.position.x=0;landing.v=-2.3
+ skinGeo.attributes.position.needsUpdate=skinGeo.attributes.normal.needsUpdate=true
+}
+function rollPose(dt){
+ let prev=rollTime,t=rollTime=min(3.08,prev+dt),ease=T.MathUtils.smoothstep;
+ let squat=ease(t,0,.17)-ease(t,.17,.25),rise=ease(t,2.2,2.34)-ease(t,2.34,2.46);
+ let up=clamp((t-.23)/.53),out=clamp((t-2.34)/.47);
+ let back=ease(t,.32,.715)-ease(t,2.365,2.735);
+ let fling=ease(t,.85,1.12)-1.95*ease(t,1.32,1.57)+1.86*ease(t,1.84,2.1)-.91*ease(t,2.2,2.36);
+ let hit=ease(t,.76,.835)-ease(t,.835,1.02),land=ease(t,2.81,2.89)-ease(t,2.89,3.08);
+ let tuck=sin(PI*up)+sin(PI*out);
+ let lift=2.56*up*(1-up)+1.92*out*(1-out);
+ let squash=.135*squat+.085*hit+.066*rise+.115*land-.047*tuck;
+ body.scale.set(1+squash*.52,1-squash,1+squash*.41);
+ body.rotation.set(.12*squat-.14*tuck-.046*back+.065*land,0,PI*back+.092*fling);
+ body.position.x=-.115*back+.042*fling-.16*sin(PI*back);
+ body.position.y=(.733-.24*up+.24*out)*(1-squash)+lift;
+ blob.position.x=body.position.x;soft.opacity=1/(1+2.5*lift);
+ rollSkin(t,back,hit,tuck);
+ rollFlight=up>0&&up<1?(.493-.733+2.56*(1-2*up))/.53:out>0&&out<1?(.24+1.92*(1-2*out))/.47:0;
+ for(let [at,impulse] of [[.23,4.38],[.76,5.28],[2.34,4.6],[2.81,3.58]]){
+  if(prev<at&&t>=at)verticalKick(impulse*(at===.76||at===2.34?-1:1))
  }
+ for(let [at,power] of [[.23,.43],[.76,1.09],[1.06,.58],[1.52,.7],[2.03,.65],[2.36,.5],[2.81,.79]]){
+  if(prev<at&&t>=at)splash(new V(body.position.x,0,0).applyQuaternion(player.quaternion).add(player.position),power,at===.76)
+ }
+ if(t>=3.08){rollTime=-1;blob.position.x=body.position.x=0}
 }
 // Shared geometry batches for low-poly woodland.
 const trunk=new T.CylinderGeometry(.63,1,1,7),crown=new T.IcosahedronGeometry(1,1);
@@ -4926,6 +4986,12 @@ function spring(frequency,damping){
 const gripSwing=spring(19,.41),gripPitch=spring(23,.39),gripRoll=spring(24,.42);
 const travelVelocity=new V(),previousPosition=new V();
 let lastSpeed=0,lastTurn=0;
+let rollFlight=0;
+function verticalKick(deltaV){
+ // A sudden upward push leaves the soft parts trailing the torso.
+ for(let ear of ears)ear.flap.v-=deltaV*1.38;
+ tailBounce.v-=deltaV*1.56
+}
 function secondaryMotion(dt,bob){
  if(dt<=0)return;
  travelVelocity.subVectors(player.position,previousPosition).divideScalar(dt);travelVelocity.y=0;
@@ -4933,21 +4999,25 @@ function secondaryMotion(dt,bob){
  let steer=turnRate-lastTurn;
  lastSpeed=speed;lastTurn=turnRate;
  // Body heave drives both ears. A lateral turn loads the outer ear more.
+ let vy=airborne?verticalSpeed:rollFlight,gravityY=cos(body.rotation.z);
+ let free=airborne||rollFlight!==0;
+ let load=(free?1:1-gravityY)-.24*vy*gravityY;
+ let lateral=sin(body.rotation.z);
  let bounce=stride*(.15*cos(phase*2)+.068*bob);
  for(let e of ears){
   let side=e.side;
   e.flap.v+=accel*.56+side*steer*.16;
   e.sway.v-=steer*.19;
-  let flap=e.flap.step(-.052+bounce+.085*stride+side*(.014*turnRate+.052*stride*bob)+.13*kick+.06*bite,dt,.39);
+  let flap=e.flap.step(-.052+.128*load+bounce+.085*stride+side*(.014*turnRate+.052*stride*bob)+.13*kick+.06*bite,dt,.39);
   e.hinge.rotation.x=-flap-.052;
-  e.hinge.rotation.z=e.sway.step(-turnRate*.018+side*.035*stride*bob,dt,.23)
+  e.hinge.rotation.z=e.sway.step(.14*lateral-turnRate*.018+side*.035*stride*bob,dt,.23)
  }
  // The loop has no independent joints or stretch, even during a sprint.
  tailBounce.v+=accel*.45;
  let gait=clamp(speed/6.8);
- let drive=stride*(.10+.155*gait)*bob+.1*kick-.062*pull;
+ let drive=.145*load+stride*(.10+.155*gait)*bob+.1*kick-.062*pull;
  tail.rotation.x=.066+tailBounce.step(drive,dt,.39);
- tail.rotation.y=.04+.052*sin(elapsed*3.4+phase)-.009*turnRate;
+ tail.rotation.y=.04-.17*lateral+.052*sin(elapsed*3.4+phase)-.009*turnRate;
  if(!held)return;
  gripSwing.v-=steer*.38;
  gripPitch.v+=accel*.47;
@@ -5081,7 +5151,12 @@ function view(dt=.016){
  }}
  cameraArm=min(len,mix(cameraArm,len,1-Math.exp(-8*dt)));
  camera.position.copy(anchor).addScaledVector(offset,cameraArm);
- camera.position.y=max(camera.position.y,height(camera.position.x,camera.position.z)+.28);
+ // Keep the raised bank out of the line of sight when leaving the mud.
+ for(let i=4;i<=12;i++){
+  let t=i/12;
+  let bank=height(mix(anchor.x,camera.position.x,t),mix(anchor.z,camera.position.z,t));
+  camera.position.y=max(camera.position.y,anchor.y+(bank+.36-anchor.y)/t)
+ }
  camera.lookAt(anchor);camera.updateMatrixWorld();sky.position.copy(camera.position);
  frustum.setFromProjectionMatrix(vp.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse))
 }
@@ -5110,7 +5185,7 @@ function ready(){
 }
 function reset(){clearPads();chargeStart=null;keys.clear();down=drag=false;lastCursor=null;cancel()}
 const canvas=renderer.domElement;
-const instructions='<kbd>点击画面</kbd> 自由视角　<kbd>WASD</kbd> 移动　<kbd>Shift</kbd> 疾跑　<kbd>空格</kbd> 跳跃　滚轮缩放　<kbd>F1</kbd> 隐藏';
+const instructions='<kbd>点击画面</kbd> 自由视角　<kbd>WASD</kbd> 移动　<kbd>Shift</kbd> 疾跑　<kbd>空格</kbd> 跳跃　滚轮缩放　<kbd>B</kbd> 表情　<kbd>F1</kbd> 隐藏';
 const fingers=new Map(),stick={x:0,y:0};
 let sprint=false;
 function touchMode(on){
@@ -5132,6 +5207,8 @@ function clearPads(){
  for(let b of $('pad').querySelectorAll('button'))b.classList.remove('pressed')
 }
 window.addEventListener('pointerdown',e=>{
+ if(e.target.closest('#moods,#smile'))return;
+ $('moods').hidden=true;
  if(e.pointerType==='mouse'||e.pointerType==='')return;
  if(!touch)touchMode(true);
  const el=e.target.closest('#stick,button,canvas');
@@ -5220,6 +5297,9 @@ function orbit(e){
 window.addEventListener('mousemove',orbit);
 canvas.onwheel=e=>{e.preventDefault();distance=clamp(distance*Math.exp(e.deltaY*.001),1.84,10)};
 window.addEventListener('keydown',e=>{
+ if(!e.repeat&&e.code==='KeyB'){toggleMoods();return}
+ if(!e.repeat&&/^Digit[0-6]$/.test(e.code)){chooseMood(+e.code.slice(-1));return}
+ if(e.code==='Escape')$('moods').hidden=true;
  if(e.code==='Space'){e.preventDefault();if(!e.repeat)jump();return}
  if(e.code==='F1'){e.preventDefault();if(!e.repeat)$('hud').hidden=!$('hud').hidden;return}
  if(e.repeat)return;
@@ -5270,8 +5350,7 @@ const landing=spring(25,.57);
 function jump(){
  if(airborne||pulling||rollTime>=0)return;
  airborne=true;verticalSpeed=5.9;
- for(let e of ears)e.flap.v+=3;
- tailBounce.v-=3.8;
+ verticalKick(verticalSpeed);
  if(held)gripPitch.v+=2.4
 }
 function move(dt){
@@ -5331,8 +5410,7 @@ function move(dt){
      let impact=clamp(-verticalSpeed/6);
      if(impact>.45&&mudRadius(p.x,p.z)<.92)splash(p,impact*1.12,true);
      airborne=false;verticalSpeed=0;landing.v-=3.8*impact;
-     for(let e of ears)e.flap.v-=4*impact;
-     tailBounce.v+=5*impact;
+     verticalKick(6*impact);
      if(held)gripPitch.v-=3*impact
    }
  }
@@ -5349,16 +5427,12 @@ function move(dt){
  body.rotation.x=-Math.atan(slope)*(1-airPose)-airPose*clamp(verticalSpeed*.03,-.15,.15)+.022*s+.038*stride*bob+.32*pull+.08*throwPower()-.24*kick+.079*bite;
  body.rotation.z=.045*bob*stride-.012*turnRate+.024*pull*sin(elapsed*46);
  body.scale.set(1+.04*bite-.46*squash,1+.009*s-.044*pull+squash,1+.035*pull-.32*squash);
- if(rollTime>=0){
-  let gait=phase;phase=rollTime*13;stride=.84*sin(PI*rollTime/2.56);
-  poseSkin(sin(phase));phase=gait;stride=0
- }else poseSkin(bob);
-
- secondaryMotion(dt,bob);
+ if(rollTime<0)poseSkin(bob);else stride=0;
  if(!airborne&&rollTime<0)mudSteps(player.userData,player,travelVelocity.length(),dt,1);
  let openness=pull>.44||bite>.69?.1:clamp(abs((elapsed+1)%4.1-2)*13,.085,1);
  for(let eye of eyes)eye.scale.set(1,openness,.34+.66*openness);
  muzzle.position.y=-.157+.027*bite;mouth.position.y=-.337-(held?.bites||0)*.014+.027*bite;
+ wallow(dt);secondaryMotion(dt,bob);
 }
 // Share the player's silhouette and facial details, with a lighter walking mesh.
 const herd=[],pigSphere=new T.SphereGeometry(1,16,12);
@@ -5496,7 +5570,7 @@ function walkHerd(dt){
   pig.blink-=dt;if(pig.blink<-.12)pig.blink=2.4+Math.random()*3;
   // Keep the player visible when another pig crosses the camera arm.
   let cam=aimPoint.copy(p);cam.y+=.68*root.scale.y;cam.applyMatrix4(camera.matrixWorldInverse);
-  let occludes=cam.z>-.1-cameraArm&&cam.z<1&&hypot(cam.x,cam.y)<.78;
+  let occludes=cam.z>-.1-cameraArm&&cam.z<1&&hypot(cam.x,cam.y)<(rollTime>=0?1.32:.78);
   root.visible=!occludes&&p.distanceToSquared(player.position)<34**2&&frustum.intersectsSphere(cull.set(p,2));
   if(!root.visible)continue;
   let t=pig.phase,w=clamp(pig.pace/1.3),bob=sin(t),lift=cos(t);
@@ -5524,9 +5598,75 @@ function walkHerd(dt){
   pos.needsUpdate=norm.needsUpdate=true
  }
 }
+// Facial features follow the same head joint as the snout, even upside down.
+const moods=['自然','开心','吃东西','伤心','难过','兴奋','生气'];
+let mood=0,moodUntil=0,shownMood=0;
+const glint=new T.MeshBasicMaterial({color:0xfffdf2}),tearMat=matte(0x7ad6ff),blushMat=matte(0xff8084);
+const features=eyes.map((eye,i)=>{
+ const side=i?1:-1,anchor=group(face);
+ anchor.position.copy(eye.position);anchor.quaternion.copy(eye.quaternion);
+ function line(parent,material,points,width){
+  tube(parent,material,points.map(([x,y])=>[side*x,y,faceZ(side*x,y)+.006]),width)
+ }
+ let cheek=group(face),brow=group(face),angry=group(face),softEye=group(face);
+ for(let j=0;j<3;j++){
+  let x=.255+j*.027;line(cheek,blushMat,[[x,-.107],[x+.013,-.072]],.008)
+ }
+ line(brow,ink,[[.155,.132],[.18,.127],[.218,.106],[.249,.098]],.011);
+ line(angry,ink,[[.141,.05],[.181,.069],[.225,.096],[.271,.12]],.016);
+ line(softEye,ink,[[.171,.003],[.192,-.009],[.218,-.014],[.241,-.01],[.26,.003]],.012);
+ let tear=group(face),spark=group(anchor),wet=group(anchor);
+ ball(tear,tearMat,0,0,0,.029,.047,.023);
+ ball(tear,glint,-.008,.013,.021,.006);
+ ball(wet,glint,-.013,.012,.05,.012);
+ ball(wet,tearMat,0,-.036,.034,.032,.012,.012);
+ for(let [x,y,r] of [[-.012,.013,.027],[.021,-.015,.012]]){
+  ball(spark,glint,x,y,.056,r,r*.29,.005);ball(spark,glint,x,y,.056,r*.29,r,.005)
+ }
+ for(let node of [anchor,cheek,brow,angry,softEye,tear])node.traverse(m=>{m.castShadow=false});
+ return {side,cheek,brow,angry,softEye,tear,spark,wet}
+});
+function chooseMood(index){
+ mood=index;moodUntil=elapsed+5;$('moods').hidden=true
+}
+function toggleMoods(){
+ $('moods').hidden=!$('moods').hidden
+}
+$('smile').onclick=toggleMoods;
+moods.forEach((name,i)=>{
+ let b=document.createElement('button');b.textContent=(i?i+' ':'')+name;
+ b.onclick=()=>chooseMood(i);$('moods').append(b)
+});
+function emote(){
+ let m=rollTime>=0?(rollTime>.74&&rollTime<1.93?1:0):held&&down||bite>.02?2:elapsed<moodUntil&&mood?mood:airborne?5:0;
+ shownMood=m;
+ let munch=m===2?.5-.5*cos((held&&down?chew/biteTime:elapsed*2.55)*tau):0;
+ for(let i=0;i<2;i++){
+  let {side,cheek,brow,angry,softEye,tear,spark,wet}=features[i],eye=eyes[i];
+  eye.children[0].visible=m!==1&&m!==2&&m!==4;
+  lids[i].visible=m===1;softEye.visible=m===2||m===4;
+  cheek.visible=m===1||m===2||m===5||m===6;
+  brow.visible=m===3||m===4;angry.visible=m===6;
+  spark.visible=m===5;tear.visible=wet.visible=m===3;
+  if(m===1||m===3||m===5)eye.scale.setScalar(m===5?1.12:1);
+  if(m===3){
+   let f=(elapsed*1.18+i*.5)%1,x=.23*side,y=-.061-.163*f*f;
+   tear.position.set(x,y,faceZ(x,y)+.013);tear.scale.setScalar(sin(PI*f)**.5)
+  }
+  if(m===6)eye.scale.y*=.74;
+  ears[i].hinge.rotation.x+=m===3||m===4?.14:m===5?-.095:m===6?-.06:0
+ }
+ muzzle.scale.set(1+.069*munch,1-.046*munch,1);
+ muzzle.position.y+=.022*munch+(m===6?.005*sin(28*elapsed):0);
+ if(rollTime<0){
+  body.rotation.x+=m===4?.085:m===3?.046:m===5?-.034:m===6?.028:0;
+  if(m===5)tail.rotation.y+=.15*sin(22*elapsed);
+  if(m===4)tail.rotation.x-=.18
+ }
+}
 function update(dt){
  elapsed+=dt;hint-=dt;kick=max(0,kick-dt*3);bite=max(0,bite-dt*3.6);
- move(dt);wallow(dt);view(dt);walkHerd(dt);select();
+ move(dt);emote();view(dt);walkHerd(dt);select();
  if(pulling){
  pull=min(1,pull+dt);pulling.g.position.y=height(pulling.x,pulling.z)-.035+portions[0].center+.185*pull;pulling.g.rotation.z=.067*sin(elapsed*42);
  if(pull>=1)release()
