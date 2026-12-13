@@ -5020,7 +5020,8 @@ function carrotStep(o,h){
  spin.addScaledVector(axisY,(rolling/.125-spin.dot(axisY))*(1-Math.exp(-17*h)));
  if(v.lengthSq()<.013&&spin.lengthSq()<.66)o.quiet+=h;else o.quiet=0;
  if(o.quiet>.085||o.age>3.2){
-  o.state='loose';v.setScalar(0);spin.setScalar(0);o.near=null
+  o.state='loose';v.setScalar(0);spin.setScalar(0);o.near=null;
+  if(o.offered){o.offered=false;offerCarrot(o)}
  }
 }
 function updateFlight(o,dt){
@@ -5048,7 +5049,7 @@ function throwPower(){
 function drop(power=0){
  if(!held)return;
  fly(held,held.g.getWorldPosition(new V()),forward().multiplyScalar(mix(2.13,7.5,power)).addScaledVector(travelVelocity,.47).setY(mix(1.68,4.3,power)));
- held.spin.multiplyScalar(1+.7*power);
+ held.spin.multiplyScalar(1+.7*power);held.offered=true;
  held=null;down=false;chew=hint=0;kick=.48+.42*power;sound(420+220*power,180,.16+.09*power)
 }
 function eat(){
@@ -5087,7 +5088,7 @@ function view(dt=.016){
 function select(){
  let best=null,score=Infinity;
  for(let o of roots){
- if(o===held||o.state==='flying')continue;
+ if(o===held||o.state==='carried'||o.state==='flying')continue;
  if(o.state==='rooted'&&o.g.visible){
   let breeze=sin(elapsed*2.1+o.x*.94+o.z*.45);
   o.leaves.rotation.z=.09*breeze+(o===pulling?.15*pull*sin(elapsed*42):0);
@@ -5364,7 +5365,7 @@ const herd=[],pigSphere=new T.SphereGeometry(1,16,12);
 const pigSkin=sculpt(skin,[35,38,59],.04,[-.66,-.801,-1.02]);
 const pigRest=pigSkin.attributes.position.array,pigWeights=bakeSkin(pigSkin,pigRest);
 const pigNose=sculpt(noseField,[44,30,21],.01,[-.213,-.143,-.097]);
-body.name='torso';hide.name='skin';face.name='face';tail.name='curl';
+body.name='torso';hide.name='skin';face.name='face';tail.name='curl';mouth.name='mouth';
 eyes.forEach((eye,i)=>eye.name='eye'+i);
 ears.forEach((ear,i)=>ear.hinge.name='ear'+i);
 for(let [x,z,size,yaw0] of [[-5.6,-4,.86,1.4],[.1,-6,.8,-.9],[5.5,-2,.93,2.2],[-4,4,.77,-1.3],[4,5,.88,-2.5]]){
@@ -5378,7 +5379,7 @@ for(let [x,z,size,yaw0] of [[-5.6,-4,.86,1.4],[.1,-6,.8,-.9],[5.5,-2,.93,2.2],[-
  });
  let geo=pigSkin.clone();
  part('skin').geometry=geo;
- herd.push({root,geo,torso:part('torso'),head:part('face'),curl:part('curl'),
+ herd.push({root,geo,mouth:part('mouth'),torso:part('torso'),head:part('face'),curl:part('curl'),
   ears:[part('ear0'),part('ear1')],eyes:[part('eye0'),part('eye1')],
   home:root.position.clone(),goal:root.position.clone(),wait:herd.length*.45,
   phase:herd.length*1.39,pace:0,speed:1,blink:1+herd.length*.74})
@@ -5398,23 +5399,80 @@ function wander(pig){
  }
  pig.wait=.6
 }
+// Only a player's throw can invite a piglet to take a carrot.
+function offerCarrot(o){
+ let q=o.g.position,nearest=null,best=3.25;
+ for(let pig of herd){
+  if(pig.target||pig.snack)continue;
+  let p=pig.root.position,dx=q.x-p.x,dz=q.z-p.z,d=hypot(dx,dz);
+  if(d>=best)continue;
+  if(obstacles.some(a=>{
+   let x=a.x-p.x,z=a.z-p.z,t=clamp((x*dx+z*dz)/(d*d||1),0,1);
+   return (x-t*dx)**2+(z-t*dz)**2<(a.r+.17)**2
+  }))continue;
+  nearest=pig;best=d
+ }
+ if(nearest){nearest.target=o;nearest.seekTime=0;nearest.lower=0}
+}
+const carryPose=new T.Quaternion().setFromAxisAngle(new V(0,0,1),-PI/2);
+function takeCarrot(pig){
+ let o=pig.target;
+ if(o===focus){outline(o,false);focus=null}
+ pig.target=null;pig.snack=o;pig.snackAge=0;pig.firstBite=o.bites;
+ o.state='carried';o.g.visible=true;o.leaves.rotation.set(0,0,0);
+ pig.mouth.attach(o.g);
+ pig.startPos=o.g.position.clone();pig.startRot=o.g.quaternion.clone();
+ pig.goal.copy(pig.root.position);pig.wait=.45;
+ sound(480,680,.1)
+}
+function nibble(pig,dt){
+ let o=pig.snack;
+ pig.chomp=max(0,(pig.chomp||0)-dt*4);
+ if(!o)return;
+ let t=pig.snackAge+=dt,g=o.g;
+ let lift=T.MathUtils.smoothstep(t,0,.27);
+ let next=2.6+(o.bites-pig.firstBite)*.55;
+ let chew=T.MathUtils.smoothstep(t,next-.29,next);
+ g.position.copy(pig.startPos).multiplyScalar(1-lift);
+ g.position.x+=o.bites===0?.12*chew:0;
+ g.quaternion.slerpQuaternions(pig.startRot,carryPose,lift);
+ pig.mouth.position.y=-.337-.014*o.bites+.024*chew;
+ if(t<next)return;
+ pig.chomp=1;
+ if(pig.root.position.distanceToSquared(player.position)<144){
+  burst(pig.mouth.getWorldPosition(new V()),0xff8531,7);
+  sound(3900,0,.14,true,.11);sound(230,92,.095)
+ }
+ if(++o.bites===portions.length){
+  pig.mouth.remove(g);roots.splice(roots.indexOf(o),1);pig.snack=null
+ }else showPortion(o)
+}
 function walkHerd(dt){
  for(let pig of herd){
   let {root,goal,torso,head,geo}=pig,p=root.position;
   let toX=player.position.x-p.x,toZ=player.position.z-p.z,rangeToPlayer=hypot(toX,toZ);
   // Distinct entry and exit radii avoid flickering at the edge of attention.
   pig.watching=rangeToPlayer<(pig.watching?4.6:3.65);
-  if(!pig.watching)pig.wait-=dt;
-  if(!pig.watching&&pig.wait<=0&&hypot(goal.x-p.x,goal.z-p.z)<.12)wander(pig);
-  let dx=goal.x-p.x,dz=goal.z-p.z,d=hypot(dx,dz);
-  let aim=pig.watching?Math.atan2(toX,toZ):Math.atan2(dx,dz);
+  if(pig.target&&(pig.target.state!=='loose'||(pig.seekTime+=dt)>5))pig.target=null;
+  let seeking=pig.target,staying=pig.watching||pig.snack||seeking;
+  if(!staying)pig.wait-=dt;
+  if(!staying&&pig.wait<=0&&hypot(goal.x-p.x,goal.z-p.z)<.12)wander(pig);
+  let dest=seeking?seeking.g.position:goal;
+  let dx=dest.x-p.x,dz=dest.z-p.z,d=hypot(dx,dz);
+  let aim=!seeking&&pig.watching?Math.atan2(toX,toZ):Math.atan2(dx,dz);
   let gap=Math.atan2(sin(aim-root.rotation.y),cos(aim-root.rotation.y));
-  if(!pig.watching&&pig.wait>0)gap=0;
+  if(!seeking&&!pig.watching&&(pig.wait>0||pig.snack))gap=0;
   let turn=clamp(gap*(1-Math.exp(-dt*(pig.watching?4.8:7))),-3.2*dt,3.2*dt);
   root.rotation.y+=turn;
   let lead=pig.watching?clamp((gap-turn)*.79,-.3,.3):clamp(gap*.12,-.12,.12);
   head.rotation.y=mix(head.rotation.y,lead,1-Math.exp(-16*dt));
-  let speed=pig.watching||pig.wait>0?0:pig.speed*max(0,cos(gap))*clamp(d*2.4);
+  let reach=root.scale.x*1.04;
+  let speed=seeking?1.95*max(0,cos(gap))*clamp((d-reach)*4):staying||pig.wait>0?0:pig.speed*max(0,cos(gap))*clamp(d*2.4);
+  if(seeking&&d<reach+.22&&abs(gap)<.32){
+   pig.lower+=dt;
+   if(pig.lower>=.19)takeCarrot(pig)
+  }
+  nibble(pig,dt);
   let x=p.x+dx/(d||1)*speed*dt,z=p.z+dz/(d||1)*speed*dt;
   let blocked=false;
   function avoid(q,r){
@@ -5424,12 +5482,12 @@ function walkHerd(dt){
   }
   avoid(player.position,1.7);
   for(let other of herd)if(other!==pig)avoid(other.root.position,1.55);
-  if(blocked){
-   for(let o of obstacles)avoid(o,o.r+.88);
-   speed=0
+  if(blocked||seeking){
+   for(let o of obstacles)avoid(o,o.r+.75);
+   if(blocked)speed=0
   }
   p.set(x,height(x,z),z);
-  if(blocked||!pig.watching&&pig.wait<=0&&hypot(goal.x-x,goal.z-z)<.12){
+  if(blocked||!staying&&pig.wait<=0&&hypot(goal.x-x,goal.z-z)<.12){
    goal.copy(p);pig.wait=blocked?.35:1.2+Math.random()*3.4
   }
   mudSteps(pig,root,speed,dt,root.scale.x);
@@ -5448,10 +5506,11 @@ function walkHerd(dt){
   torso.rotation.set(-Math.atan(slope)+.026*bob,0,.04*w*bob);
   let lookPitch=-Math.atan2(player.position.y+.76-p.y-.73*root.scale.y,rangeToPlayer);
   pig.tilt=mix(pig.tilt||0,pig.watching?clamp(lookPitch+Math.atan(slope),-.15,.15):0,1-Math.exp(-7*dt));
-  torso.rotation.x+=pig.tilt;
+  let dip=seeking?clamp(pig.lower/.19):pig.snack?clamp(1-pig.snackAge/.28):0;
+  torso.rotation.x+=pig.tilt*(1-dip)+.28*dip-.085*pig.chomp;
   pig.curl.rotation.x=.066+(.04+.2*w)*sin(t-.52);
   for(let ear of pig.ears)ear.rotation.x=-.052+w*.14*sin(2*t-.4);
-  for(let eye of pig.eyes)eye.scale.y=clamp(abs(pig.blink+.06)*18,.09,1);
+  for(let eye of pig.eyes)eye.scale.y=pig.chomp>.65?.12:clamp(abs(pig.blink+.06)*18,.09,1);
   let pos=geo.attributes.position,norm=geo.attributes.normal,base=pigSkin.attributes.normal.array;
   for(let j=0;j<pigWeights.length;j++){
    let leg=pigWeights[j],k=3*j,x0=pigRest[k],z0=pigRest[k+2],dir=x0*z0>0?1:-1;
