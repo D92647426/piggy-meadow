@@ -4582,7 +4582,7 @@ function buildPool(){
  }
 }
 buildPool();
-const ripples=Array.from({length:8},()=>{
+const ripples=Array.from({length:22},()=>{
  let ring=mesh(scene,new T.RingGeometry(.94,1,48),new T.MeshBasicMaterial({color:0xffcf95,transparent:true,depthWrite:false}));
  ring.rotation.x=-PI/2;ring.castShadow=ring.receiveShadow=ring.visible=false;
  return {ring,age:1}
@@ -4593,22 +4593,96 @@ const lids=eyes.map(eye=>{
  tube(lid,ink,Array.from({length:11},(_,i)=>[.009*(i-5),.021-.0016*(i-5)**2,0]),.011);
  return lid
 });
-function splash(p,large){
- let wave=ripples[rippleIndex++%ripples.length];
- wave.age=0;wave.size=large?.87:.34;
- wave.ring.position.set(p.x,mudY+.023,p.z);
- if(large){
-  for(let side of [-1,1]){
-   let axis=new V(side,0,0).applyQuaternion(player.quaternion);
-   let from=new V(p.x,mudY+.12,p.z).addScaledVector(axis,.44);
-   burst(from,0x804124,8);
-   for(let i=particles.length-8;i<particles.length;i++){
-    let drop=particles[i];drop.v.addScaledVector(axis,range(.65,1.9));
-    drop.v.y+=1.05;drop.m.scale.multiplyScalar(1.43)
+// Reuse the same wet meshes for footsteps, landings and rolls.
+const wetMud=new T.MeshStandardMaterial({color:0x99532d,roughness:.28,side:T.DoubleSide});
+const spray=new T.InstancedMesh(new T.SphereGeometry(1,10,7),new T.MeshStandardMaterial({roughness:.29}),160);
+spray.count=0;spray.frustumCulled=false;scene.add(spray);
+const drops=Array.from({length:160},()=>({p:new V(),v:new V(),radius:0,tint:new T.Color()}));
+const bead=new T.Object3D(),flightAxis=new V();
+let dropIndex=0,crownIndex=0;
+const crowns=Array.from({length:6},()=>{
+ let geo=new T.PlaneGeometry(1,1,112,3);
+ let rim=mesh(scene,geo,wetMud);
+ rim.frustumCulled=rim.castShadow=rim.visible=false;
+ return {rim,age:1}
+});
+function waveAt(p,size){
+ let r=mudRadius(p.x,p.z);
+ if(r>=.91)return;
+ let w=ripples[rippleIndex++%ripples.length];
+ w.age=0;w.size=min(size,(.94-r)*2.6);
+ w.ring.position.set(p.x,mudY+.028,p.z)
+}
+function sprayFan(p,angle,power,count,spread){
+ for(let i=0;i<count;i++){
+  let d=drops[dropIndex++%drops.length],a=angle+range(-spread,spread);
+  let speed=range(.84,2.65)*power;
+  d.p.copy(p);d.p.y=mudY+.075;
+  d.v.set(sin(a)*speed,range(1.85,4.55)*power,cos(a)*speed);
+  d.radius=range(.024,.083)*(.52+.48*power);
+  d.tint.setHex(i%4===0?0xd28b50:i%3===0?0x743b25:0xa55c32)
+ }
+}
+function splash(p,power,landingHit=false){
+ waveAt(p,1.42*power);
+ let crown=crowns[crownIndex++%crowns.length];
+ crown.age=0;crown.power=power;crown.rim.position.set(p.x,mudY+.012,p.z);
+ crown.rim.rotation.y=range(0,tau);
+ const n=landingHit?8:2;
+ for(let i=0;i<n;i++){
+  let angle=heading+PI/2+tau*i/n;
+  let from=new V(p.x+.53*sin(angle),mudY,p.z+.53*cos(angle));
+  if(mudRadius(from.x,from.z)<.98)sprayFan(from,angle,power,landingHit?6:15,landingHit?.44:.97)
+ }
+ sound(380,100,.16,true,.1);sound(170,65,.17)
+}
+function updateSpray(dt){
+ let k=0;
+ for(let d of drops){
+  if(!d.radius)continue;
+  let {p,v,radius:r}=d;
+  v.y-=11*dt;p.addScaledVector(v,dt);
+  if(v.y<0&&p.y<=height(p.x,p.z)+.035){
+   if(r>.059)waveAt(p,r*4.6);
+   d.radius=0;continue
+  }
+  bead.position.copy(p);
+  bead.quaternion.setFromUnitVectors(upAxis,flightAxis.copy(v).normalize());
+  bead.scale.set(r,r*(1+min(1.15,v.length()*.25)),r);
+  bead.updateMatrix();spray.setMatrixAt(k,bead.matrix);spray.setColorAt(k++,d.tint)
+ }
+ spray.count=k;
+ if(k)spray.instanceMatrix.needsUpdate=spray.instanceColor.needsUpdate=true;
+ // The irregular rim rises quickly, fans out and collapses into the pool.
+ for(let c of crowns){
+  if(c.age>=1)continue;
+  let t=c.age=min(1,c.age+dt/.43);
+  c.rim.visible=t<1;
+  let pos=c.rim.geometry.attributes.position;
+  for(let i=0;i<=112;i++){
+   let a=tau*i/112,peak=.32+.58*(.5+.5*sin(8*a+1.4*sin(4*a)))**1.5;
+   let h=.68*c.power*sin(PI*t**.7)*peak;
+   for(let j=0;j<4;j++){
+    let f=j/3,r=.42+c.power*(.66*t+.15*sin(3*a)*t+.27*f*f);
+    pos.setXYZ(i+j*113,sin(a)*r,h*f-.022,cos(a)*r)
    }
   }
-  sound(380,100,.14,true,.09);sound(170,65,.16)
+  pos.needsUpdate=true;c.rim.geometry.computeVertexNormals()
  }
+}
+function mudSteps(actor,root,speed,dt,scale){
+ let p=root.position;
+ if(speed<.1||mudRadius(p.x,p.z)>.93){actor.stepLeft=0;return}
+ actor.stepLeft=(actor.stepLeft||0)-speed*dt;
+ if(actor.stepLeft>0)return;
+ actor.stepLeft=(speed>4?.86:.66)*scale;
+ actor.side=-(actor.side||1);
+ let foot=new V(.29*actor.side*scale,0,-.44*scale).applyQuaternion(root.quaternion).add(p);
+ if(mudRadius(foot.x,foot.z)>.92)return;
+ let force=scale*(speed>4?.73:.44);
+ waveAt(foot,.7*force);
+ sprayFan(foot,root.rotation.y+PI-actor.side*.62,force,speed>4?8:4,.62);
+ if(root===player)sound(350,95,.078,true,.032)
 }
 function inMud(){return !airborne&&!onRock&&mudRadius(player.position.x,player.position.z)<.86}
 function roll(){
@@ -4617,9 +4691,10 @@ function roll(){
  rollTime=0;down=false;chew=0;turnRate=0
 }
 function wallow(dt){
+ updateSpray(dt);
  if(elapsed>=nextBubble){
   nextBubble=elapsed+1.35;
-  splash(mudPoint(elapsed*2.4,.58,mudY),false)
+  waveAt(mudPoint(elapsed*2.4,.58,mudY),.34)
  }
  for(let w of ripples){
   if(w.age>=1)continue;
@@ -4643,7 +4718,7 @@ function wallow(dt){
   eyes[i].scale.setScalar(1);eyes[i].children[0].visible=back<.6;lids[i].visible=back>=.6
  }
  for(let beat of [.38,.81,1.34,1.87,2.31])if(t<=beat&&t+dt>beat){
-  splash(new V(body.position.x,0,0).applyQuaternion(player.quaternion).add(player.position),true);
+  splash(new V(body.position.x,0,0).applyQuaternion(player.quaternion).add(player.position),beat===.38||beat===2.31?1:.84);
   tailBounce.v+=3;for(let ear of ears)ear.flap.v-=3
  }
  rollTime+=dt;
@@ -5253,6 +5328,7 @@ function move(dt){
    p.y=nextY;
    if(p.y<=floorY){
      let impact=clamp(-verticalSpeed/6);
+     if(impact>.45&&mudRadius(p.x,p.z)<.92)splash(p,impact*1.12,true);
      airborne=false;verticalSpeed=0;landing.v-=3.8*impact;
      for(let e of ears)e.flap.v-=4*impact;
      tailBounce.v+=5*impact;
@@ -5278,6 +5354,7 @@ function move(dt){
  }else poseSkin(bob);
 
  secondaryMotion(dt,bob);
+ if(!airborne&&rollTime<0)mudSteps(player.userData,player,travelVelocity.length(),dt,1);
  let openness=pull>.44||bite>.69?.1:clamp(abs((elapsed+1)%4.1-2)*13,.085,1);
  for(let eye of eyes)eye.scale.set(1,openness,.34+.66*openness);
  muzzle.position.y=-.157+.027*bite;mouth.position.y=-.337-(held?.bites||0)*.014+.027*bite;
@@ -5324,13 +5401,20 @@ function wander(pig){
 function walkHerd(dt){
  for(let pig of herd){
   let {root,goal,torso,head,geo}=pig,p=root.position;
-  pig.wait-=dt;
-  if(pig.wait<=0&&hypot(goal.x-p.x,goal.z-p.z)<.12)wander(pig);
+  let toX=player.position.x-p.x,toZ=player.position.z-p.z,rangeToPlayer=hypot(toX,toZ);
+  // Distinct entry and exit radii avoid flickering at the edge of attention.
+  pig.watching=rangeToPlayer<(pig.watching?4.6:3.65);
+  if(!pig.watching)pig.wait-=dt;
+  if(!pig.watching&&pig.wait<=0&&hypot(goal.x-p.x,goal.z-p.z)<.12)wander(pig);
   let dx=goal.x-p.x,dz=goal.z-p.z,d=hypot(dx,dz);
-  let gap=Math.atan2(sin(Math.atan2(dx,dz)-root.rotation.y),cos(Math.atan2(dx,dz)-root.rotation.y));
-  if(pig.wait>0)gap=0;
-  root.rotation.y+=clamp(gap*(1-Math.exp(-7*dt)),-3.2*dt,3.2*dt);
-  let speed=pig.wait>0?0:pig.speed*max(0,cos(gap))*clamp(d*2.4);
+  let aim=pig.watching?Math.atan2(toX,toZ):Math.atan2(dx,dz);
+  let gap=Math.atan2(sin(aim-root.rotation.y),cos(aim-root.rotation.y));
+  if(!pig.watching&&pig.wait>0)gap=0;
+  let turn=clamp(gap*(1-Math.exp(-dt*(pig.watching?4.8:7))),-3.2*dt,3.2*dt);
+  root.rotation.y+=turn;
+  let lead=pig.watching?clamp((gap-turn)*.79,-.3,.3):clamp(gap*.12,-.12,.12);
+  head.rotation.y=mix(head.rotation.y,lead,1-Math.exp(-16*dt));
+  let speed=pig.watching||pig.wait>0?0:pig.speed*max(0,cos(gap))*clamp(d*2.4);
   let x=p.x+dx/(d||1)*speed*dt,z=p.z+dz/(d||1)*speed*dt;
   let blocked=false;
   function avoid(q,r){
@@ -5345,10 +5429,11 @@ function walkHerd(dt){
    speed=0
   }
   p.set(x,height(x,z),z);
-  if(blocked||pig.wait<=0&&hypot(goal.x-x,goal.z-z)<.12){
+  if(blocked||!pig.watching&&pig.wait<=0&&hypot(goal.x-x,goal.z-z)<.12){
    goal.copy(p);pig.wait=blocked?.35:1.2+Math.random()*3.4
   }
-  pig.pace=mix(pig.pace,speed,1-Math.exp(-10*dt));
+  mudSteps(pig,root,speed,dt,root.scale.x);
+  pig.pace=mix(pig.pace,max(speed,min(.92,abs(turn)*.31/max(.001,dt))),1-Math.exp(-10*dt));
   pig.phase+=dt*(2+pig.pace*4.6);
   pig.blink-=dt;if(pig.blink<-.12)pig.blink=2.4+Math.random()*3;
   // Keep the player visible when another pig crosses the camera arm.
@@ -5361,18 +5446,23 @@ function walkHerd(dt){
   let slope=(height(x+sx,z+sz)-height(x-sx,z-sz))/1.04;
   torso.position.y=.732+.009*bob+w*(.033-.039*cos(2*t));
   torso.rotation.set(-Math.atan(slope)+.026*bob,0,.04*w*bob);
-  head.rotation.y=clamp(gap*.12,-.12,.12);
+  let lookPitch=-Math.atan2(player.position.y+.76-p.y-.73*root.scale.y,rangeToPlayer);
+  pig.tilt=mix(pig.tilt||0,pig.watching?clamp(lookPitch+Math.atan(slope),-.15,.15):0,1-Math.exp(-7*dt));
+  torso.rotation.x+=pig.tilt;
   pig.curl.rotation.x=.066+(.04+.2*w)*sin(t-.52);
   for(let ear of pig.ears)ear.rotation.x=-.052+w*.14*sin(2*t-.4);
   for(let eye of pig.eyes)eye.scale.y=clamp(abs(pig.blink+.06)*18,.09,1);
-  let pos=geo.attributes.position;
+  let pos=geo.attributes.position,norm=geo.attributes.normal,base=pigSkin.attributes.normal.array;
   for(let j=0;j<pigWeights.length;j++){
-   let leg=pigWeights[j];if(!leg)continue;
-   let k=3*j,dir=pigRest[k]*pigRest[k+2]>0?1:-1;
-   pos.array[k+1]=pigRest[k+1]+leg*w*.093*max(0,lift*dir);
-   pos.array[k+2]=pigRest[k+2]+leg*w*.128*bob*dir
+   let leg=pigWeights[j],k=3*j,x0=pigRest[k],z0=pigRest[k+2],dir=x0*z0>0?1:-1;
+   let a=head.rotation.y*T.MathUtils.smoothstep(z0,-.27,.53)*(1-leg),c=cos(a),s=sin(a);
+   pos.array[k]=x0*c+z0*s;
+   pos.array[k+1]=pigRest[k+1]+leg*(w*.093*max(0,lift*dir)+z0*pig.tilt);
+   pos.array[k+2]=z0*c-x0*s+leg*w*.128*bob*dir;
+   norm.array[k]=base[k]*c+base[k+2]*s;
+   norm.array[k+2]=base[k+2]*c-base[k]*s
   }
-  pos.needsUpdate=true
+  pos.needsUpdate=norm.needsUpdate=true
  }
 }
 function update(dt){
