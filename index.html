@@ -4397,11 +4397,19 @@ function mudPoint(a,r,y){
 function pond(x,z){return hypot((x-4.21)/2.58,(z+5.8)/2.07)}
 function height(x,z){
  let basin=hypot((x-mudX)/3.65,(z-mudZ)/3.15);
- if(basin<1.34)return mudY;
+ if(basin<1.13)return mudY-.325*(1-T.MathUtils.smoothstep(mudRadius(x,z),.46,1.01));
  let d=hypot(x,z),u=clamp((d-3)/24),edge=max(abs(x),abs(z));
  let hill=(.24+.76*u*u*(3-2*u))*(2.25*sin(x*.089)*cos(z*.101)+1.65*sin(z*.145+x*.039)+1.22*sin(x*.164+z*.06)+.34*sin(z*.34-x*.17)) + max(0,edge-135)**2*.022;
  let ground=mix(0,mix(mudY,hill,T.MathUtils.smoothstep(basin,1.34,2.06)),T.MathUtils.smoothstep(pond(x,z),1.35,1.78));
- return mix(.42,ground,T.MathUtils.smoothstep(hypot(x-12,z+2.64),2,3.45))
+ ground-=.253*(1-T.MathUtils.smoothstep(pond(x,z),.45,.955));
+ return mix(-.48,ground,T.MathUtils.smoothstep(hypot(x+4.72,z-.45),2.19,3.42))
+}
+function pigGround(x,z,size){
+ let floor=height(x,z);
+ if(size>=1)return floor;
+ if(pond(x,z)<.95)return max(floor,(.085-.32*size)*(1-T.MathUtils.smoothstep(pond(x,z),.81,.95)));
+ if(mudRadius(x,z)<1.05)return max(floor,mudY-.314*size);
+ return floor
 }
 const player=group(),body=group(player,0,.72),face=group(body);
 const peach=matte(0xffbfa3),pink=matte(0xfa4475),nose=matte(0xff7586),ink=matte(0x29222b);
@@ -4782,7 +4790,7 @@ const tracks=(()=>{
  return {put,fade,batch,get count(){return count}}
 })();
 function coatFeet(actor,amount){
- let geo=actor.geo||skinGeo,base=actor.geo?pigRest:rest,tint=geo.attributes.color;
+ let geo=actor.geo||skinGeo,base=actor.bind||rest,tint=geo.attributes.color;
  if(!actor.clean)actor.clean=tint.array.slice();
  let raw=actor.clean;
  for(let i=0;i<raw.length;i+=3){
@@ -4921,7 +4929,7 @@ function rollSkin(t,back,press,tuck){
  }
  // Solve the root height from the posed surface so the back never hovers.
  let immersion=.012+back*(.005+.01*abs(shift)+.015*press);
- let support=-bottom-immersion;
+ let support=-bottom-immersion+back*.22*clamp((mudY-height(player.position.x,player.position.z))/.325);
  body.position.y=t>.23&&t<.76?max(support,body.position.y):support;
  skinGeo.attributes.position.needsUpdate=skinGeo.attributes.normal.needsUpdate=true
 }
@@ -5031,6 +5039,7 @@ function tree(x,z,s){
  add(crown,shade,x+dx,y+h+range(-.52,.35)*s+(j<5?0:1.17*s),z+dz,range(1.3,1.92)*s,range(1.13,1.84)*s,1.63*s,range(-.45,.45))
  }
  let entry=registerTree(x,y,z,s,batches.get(crown).slice(-8),tone);
+ entry.wood=batches.get(trunk).slice(-5);entry.block=obstacles.at(-1);
  let hash=abs(sin(x*47.23+z*19.47)*921.27)%1;
  if(max(abs(x),abs(z))<=149&&tone===0x42883c&&s>=1&&(hash<.26||(x===-7&&z===6))){
   hangApples(entry,hash)
@@ -5042,9 +5051,42 @@ for(let i=0;i<690;i++){
  if(hypot(x,z)<16||sin(x*.087)+cos(z*.11)<-.67)continue;
  tree(x,z,range(.73,1.57))
 }
+// Keep fruit trees in their original clearings. Place the other trees in
+// irregular groves separated by open hills without advancing the meadow RNG.
+const groves=[];
+{
+ let unused=new Set(),retained=[];
+ for(let a of woodland)if(a.fruit.length)retained.push(a);
+ let ordinary=woodland.filter(a=>!a.fruit.length);
+ let index=0;
+ for(let i=0;i<320&&groves.length<44;i++){
+  let x=142*sin(i*125.31+.43),z=142*sin(i*76.7-1.226);
+  if(hypot(x,z)<34||groves.some(g=>hypot(x-g.x,z-g.z)<34))continue;
+  if(hypot(x-41,z+68)<21||hypot(x-48,z+13)<27||hypot(x+58,z-26)<26||hypot(x+13,z+60)<27)continue;
+  let g={x,z,count:0};groves.push(g);
+  for(let j=0;j<32&&g.count<5+i%4;j++){
+   let a=ordinary[index],angle=2.4*j+i*1.73,r=j?6.5+7.8*(.5+.5*sin(9*i+j*3.61)):0;
+   let u=x+cos(angle)*r,v=z+sin(angle)*r;
+   if(max(abs(u),abs(v))>154||hypot(u,v)<21||retained.some(b=>hypot(u-b.x,v-b.z)<max(5.3,2.48*(a.s+b.s))))continue;
+   let y=height(u,v);
+   for(let [m] of [...a.canopy,...a.wood]){
+    m.elements[12]+=u-a.x;m.elements[13]+=y-a.y;m.elements[14]+=v-a.z
+   }
+   a.x=a.block.x=u;a.y=y;a.z=a.block.z=v;
+   retained.push(a);g.count++;index++
+  }
+ }
+ let removed=new Set();
+ for(let a of ordinary.slice(index)){
+  for(let part of [...a.wood,...a.canopy])unused.add(part);
+  removed.add(a.block)
+ }
+ for(let geo of [trunk,crown])batches.set(geo,batches.get(geo).filter(part=>!unused.has(part)));
+ obstacles=obstacles.filter(o=>!removed.has(o));woodland.splice(0,woodland.length,...retained)
+}
 for(let i=0;i<520;i++){
  let x=range(-148,148),z=range(-148,148),r=range(.26,1.37);
- if(hypot(x-12,z+2.64)<3.15|| (abs(x)<10&&z>-12&&z<8)||hypot(x,z)<8||mudRadius(x,z)<1.55)continue;
+ if((abs(x)<10&&z>-12&&z<8)||hypot(x,z)<8||mudRadius(x,z)<1.55||orchards.some(t=>hypot(x-t.x,z-t.z)<r+2.6))continue;
  add(crown,pick([0x94968a,0xaaa79c,0x878e8a]),x,height(x,z)-.1,z,r,r*.78,r*.86,range(-.45,.45));
  obstacles.push({x,z,r:r*.86,h:r*.85,rockTop:height(x,z)+r*.78-.1})
 }
@@ -5274,7 +5316,7 @@ const beacon=new V(-5.75,height(-5.75,-13.3),-13.3);
 }
 registerTree(beacon.x,beacon.y,beacon.z,3.1,batches.get(homeBloom),0xff92ad,1.54);
 // The bed has a fixed rim. Only descending feet crossing the inner fabric load it.
-const bed={x:12,z:-2.64,r:1.72,age:1,load:0};
+const bed={x:-4.72,z:.45,r:1.72,age:1,load:0};
 bed.y=height(bed.x,bed.z)+.51;
 const matGeo=new T.CircleGeometry(1.63,48);matGeo.rotateX(-PI/2);
 const fabric=mesh(scene,matGeo,0x246481,bed.x,bed.y,bed.z);
@@ -5490,7 +5532,7 @@ function consumed(o){
  roots.splice(roots.indexOf(o),1);
  if(o.kind==='carrot'||o.kind==='potato'||o.kind==='sweet')respawns.push({at:elapsed+range(6,14),kind:o.kind})
 }
-for(let [x,z] of [[0,1.85],[-3.3,3.6],[2.45,4.78],[1.37,-4.55],[4,-2],[-6,1.2],[1.8,9]])plant(x,z);
+for(let [x,z] of [[0,1.85],[-3.3,3.6],[2.45,4.78],[1.37,-4.55],[4,-2],[-7.45,1.48],[1.8,9]])plant(x,z);
 
 // Each edible object uses the same loose/held/flight states as a pulled carrot.
 // Build all three bite silhouettes once and share them across the meadow.
@@ -5739,8 +5781,8 @@ function wholeMelon(x,z,r){
  tube(fruit,0x577933,[[0,r*.97,0],[.018,r+.044,0],[.064,r+.064,0]],.019)
 }
 for(let [x,z] of [[-2.5,.35],[1.57,.64],[3.4,-1.45],[-4.35,4.67],[7.3,-3.7]])scatterFood('slice',x,z,x*.53);
-for(let [x,z] of [[.48,-2.68],[-4.65,1.45],[4.58,2.81],[-6.8,-2.1],[5.65,-2.68]])scatterFood('potato',x,z,z*.36);
-for(let [x,z] of [[2.14,-.94],[-2.06,3.15],[5.12,.18],[-5.35,-.27],[1.21,4.31]])scatterFood('sweet',x,z,x*.4);
+for(let [x,z] of [[.48,-2.68],[-6.66,1.98],[4.58,2.81],[-6.8,-2.1],[5.65,-2.68]])scatterFood('potato',x,z,z*.36);
+for(let [x,z] of [[2.14,-.94],[-1.04,2.92],[5.12,.18],[-7.21,-.47],[1.21,4.31]])scatterFood('sweet',x,z,x*.4);
 
 // Keep the original instance matrices as rest poses, including the short stems.
 function shiftPart(part,x,z,remove=false){
@@ -6425,35 +6467,74 @@ const herd=[],pigSphere=new T.SphereGeometry(1,16,12);
 const pigSkin=sculpt(skin,[35,38,59],.04,[-.66,-.801,-1.02]);
 const pigRest=pigSkin.attributes.position.array,pigWeights=bakeSkin(pigSkin,pigRest);
 const pigNose=sculpt(noseField,[44,30,21],.01,[-.213,-.143,-.097]);
-body.name='torso';hide.name='skin';face.name='face';tail.name='curl';mouth.name='mouth';
+// A separate, pear-round field with a broad low belly and four small hoof nubs.
+function plumpSkin(x,y,z){
+ let w=.794-.067*y-.039*z*z;
+ let core=(sqrt((x/w)**2+abs((y-.093+.041*z)/.753)**2.25+abs((z+.01)/.886)**2.23)-1)*.74;
+ if(y>-.28)return core;
+ let u=abs(x)-.32,v=abs(z)-.413;
+ let foot=(sqrt((u/.134)**2+((y+.634)/.177)**2+(v/.136)**2)-1)*.14;
+ return blend(core,foot,.055)
+}
+const plumpMesh=sculpt(plumpSkin,[51,55,58],.033,[-.825,-.866,-.94]);
+const plumpRest=plumpMesh.attributes.position.array,plumpWeights=bakeSkin(plumpMesh,plumpRest);
+for(let i=0;i<plumpWeights.length;i++){
+ let k=i*3;
+ plumpWeights[i]=T.MathUtils.smoothstep(-plumpRest[k+1],.542,.815)*
+  (1-T.MathUtils.smoothstep(hypot(abs(plumpRest[k])-.32,abs(plumpRest[k+2])-.413),.094,.234))
+}
+function fitPlumpFace(part){
+ function front(x,y){
+  let l=.2,r=1.1;
+  for(let i=0;i<20;i++){let m=(l+r)/2;if(plumpSkin(x,y,m)>0)r=m;else l=m}
+  return l
+ }
+ for(let i=0;i<2;i++){
+  let s=i?1:-1,x=s*.253,y=.182,z=front(x,y);
+  let eye=part('eye'+i);
+  eye.position.set(x,y,z-.012);eye.scale.setScalar(1.1);
+  eye.quaternion.setFromUnitVectors(new V(0,0,1),new V(x*1.32,.196,1).normalize());
+  let ear=part('ear'+i).parent;
+  ear.position.set(s*.432,.52,front(.432,.52)+.012);
+  ear.rotation.set(-.63,s*.71,-s*.18,'YXZ');ear.scale.setScalar(1.05)
+ }
+ part('muzzle').position.set(0,-.007,front(0,-.007)+.014);
+ part('muzzle').scale.setScalar(1.12);
+ part('mouth').position.set(0,-.24,front(0,-.18)+.12);
+ part('curl').position.set(0,.535,-.656)
+}
+muzzle.name='muzzle';body.name='torso';hide.name='skin';face.name='face';tail.name='curl';mouth.name='mouth';
 eyes.forEach((eye,i)=>eye.name='eye'+i);
 ears.forEach((ear,i)=>ear.hinge.name='ear'+i);
-for(let [x,z,size,yaw0] of [[-4.25,-5.7,2,1.4],[.1,-6,.95,-.9],[5.3,-1.36,.97,2.2],[-3.9,4.93,.91,-1.3],[3.29,4.69,1,-2.5],[-1.69,-1.26,.25,1.2],[-6.49,.18,1.08,1.6],[4.82,-7.22,1.03,2.3],[-1.95,-8.66,.66,1],[6.61,2.39,1.14,-1]]){
+for(let [x,z,size,yaw0,plump=false] of [[-4.25,-5.7,2,1.4],[.1,-6,.95,-.9],[5.3,-1.36,.97,2.2],[-3.9,4.93,.91,-1.3],[3.29,4.69,1,-2.5],[-1.69,-1.26,.25,1.2],[-7.51,.23,1.08,1.6],[4.82,-7.22,1.03,2.3],[-1.95,-8.66,.66,1],[6.61,2.39,1.14,-1],[-2.2,3.65,1.16,1.91,true]]){
  const root=player.clone(),part=name=>root.getObjectByName(name);
  scene.add(root);root.scale.setScalar(size);
- root.position.set(x,height(x,z),z);root.rotation.y=yaw0;
+ root.position.set(x,pigGround(x,z,size),z);root.rotation.y=yaw0;
  root.traverse(o=>{
   if(o.geometry===sphere)o.geometry=pigSphere;
   if(o.geometry===snout)o.geometry=pigNose;
   if(o.material===soft)o.material=soft.clone()
  });
- let geo=pigSkin.clone();
+ let source=plump?plumpMesh:pigSkin,geo=source.clone();
+ if(plump)fitPlumpFace(part);
  part('skin').geometry=geo;
- herd.push({root,geo,mouth:part('mouth'),torso:part('torso'),head:part('face'),curl:part('curl'),
+ herd.push({root,geo,source,plump,bind:plump?plumpRest:pigRest,weights:plump?plumpWeights:pigWeights,mouth:part('mouth'),torso:part('torso'),head:part('face'),curl:part('curl'),
   ears:[part('ear0'),part('ear1')],eyes:[part('eye0'),part('eye1')],
-  home:root.position.clone(),goal:root.position.clone(),wait:herd.length*.45,
+  goal:root.position.clone(),wait:herd.length*.45,
   phase:herd.length*1.39,pace:0,speed:1,blink:1+herd.length*.74})
 }
 // Choose a clear straight walk. This routine only considers scenery and pigs.
+const yard={x:0,z:-1.9,radius:17};
+function yardDistance(p){return hypot(p.x-yard.x,p.z-yard.z)}
 function wander(pig){
  const p=pig.root.position;
  for(let i=0;i<12;i++){
   let angle=Math.random()*tau,len=2+Math.random()*5;
   let dx=sin(angle),dz=cos(angle),x=p.x+dx*len,z=p.z+dz*len;
-  if(hypot(x-pig.home.x,z-pig.home.z)>max(13,hypot(p.x-pig.home.x,p.z-pig.home.z)-.1))continue;
+  if(hypot(x-yard.x,z-yard.z)>yard.radius-.45)continue;
   if(obstacles.some(o=>{
    let a=o.x-p.x,b=o.z-p.z,t=clamp(a*dx+b*dz,0,len);
-   return (a-t*dx)**2+(b-t*dz)**2<(o.r+.94*pig.root.scale.x)**2
+   return t>0&&(a-t*dx)**2+(b-t*dz)**2<(o.r+.94*pig.root.scale.x)**2
   }))continue;
   pig.goal.set(x,0,z);pig.speed=.85+Math.random()*.85;return
  }
@@ -6468,6 +6549,7 @@ function offerFood(o){
   if(pig.target||pig.snack)continue;
   let p=pig.root.position,dx=q.x-p.x,dz=q.z-p.z,d=hypot(dx,dz);
   let follower=pig.followUntil>elapsed;
+  if(!follower&&(pig.returning||yardDistance(q)>yard.radius||yardDistance(p)>yard.radius))continue;
   if(d>=2.21+1.04*pig.root.scale.x)continue;
   // Prefer a free pig, then the closest candidate in the same group.
   if(nearest&&follower&&!claimedByFollower)continue;
@@ -6494,7 +6576,7 @@ function takeFood(pig,dining=false){
  pig.biteAt=dining?elapsed+.78:pig.reserving?max(elapsed+.58,pig.followUntil-RESERVE_CHEW_SECONDS+.29):elapsed+2.6;
  o.state='carried';o.g.visible=true;
  if(o.leaves)o.leaves.rotation.set(0,0,0);
- pig.mouth.position.y=biteHeight(o);
+ pig.mouth.position.y=biteHeight(o)+(pig.plump?.134:0);
  pig.mouth.attach(o.g);
  pig.startSize=o.g.scale.x;pig.startPos=o.g.position.clone();pig.startRot=o.g.quaternion.clone();
  pig.goal.copy(pig.root.position);pig.wait=.45;
@@ -6512,7 +6594,7 @@ function nibble(pig,dt){
  g.position.copy(pig.startPos).multiplyScalar(1-lift);
  g.position.x+=o.bites===0?.12*chew:0;
  g.quaternion.slerpQuaternions(pig.startRot,carryPose,lift);
- pig.mouth.position.y=biteHeight(o)+.024*chew;
+ pig.mouth.position.y=biteHeight(o)+(pig.plump?.134:0)+.024*chew;
  if(elapsed<next)return;
  pig.chomp=1;
  if(pig.root.position.distanceToSquared(player.position)<144){
@@ -6587,21 +6669,29 @@ function walkHerd(dt){
   if(pig.target&&(pig.target.state!=='loose'||(pig.seekTime+=dt)>5))pig.target=null;
   if(pig.followUntil&&elapsed>=pig.followUntil&&!pig.reserving){
    pig.followUntil=0;pig.running=pig.closing=false;pig.followSpeed=0;pig.detour=null;
-   pig.home.copy(p);goal.copy(p);pig.wait=.3
+   goal.copy(p);pig.wait=.3
   }
+  let range=yardDistance(p);
+  if(pig.followUntil>elapsed||pig.reserving)pig.returning=false;
+  else if(range>yard.radius)pig.returning=true;
+  else if(pig.returning&&range<yard.radius-3){
+   pig.returning=false;goal.copy(p);pig.wait=.45;pig.detour=null
+  }
+  if(!pig.followUntil&&pig.target&&(pig.returning||yardDistance(pig.target.g.position)>yard.radius))pig.target=null;
+  let returning=pig.returning&&!pig.snack&&!pig.visit;
   tableStep(pig,dt);
   let visit=pig.visit;
-  if(visit||pig.depart>elapsed)pig.watching=false;
+  if(returning||visit||pig.depart>elapsed)pig.watching=false;
   let seeking=pig.target,following=!visit&&!seeking&&(pig.reserving||pig.followUntil>elapsed&&!pig.snack);
   let hesitating=seeking&&pig.seekTime<pig.pauseBeforePickup;
-  let staying=visit||following||pig.watching||pig.snack||seeking;
+  let staying=returning||visit||following||pig.watching||pig.snack||seeking;
   if(!staying)pig.wait-=dt;
   if(!staying&&pig.wait<=0&&hypot(goal.x-p.x,goal.z-p.z)<.12)wander(pig);
-  let dest=visit?(visit.route?.at(-1)||visit.spot):seeking?seeking.g.position:following?player.position:goal;
+  let dest=returning?yard:visit?(visit.route?.at(-1)||visit.spot):seeking?seeking.g.position:following?player.position:goal;
   let dx=dest.x-p.x,dz=dest.z-p.z,d=hypot(dx,dz);
-  let aim=visit&&visit.pause?Math.atan2((visit.plate?.g.position.x??trough.x)-p.x,trough.z-p.z):visit?.route?.length?Math.atan2(dx,dz):visit||following?pursuitAngle(pig,dx,dz,d):!seeking&&pig.watching?Math.atan2(toX,toZ):Math.atan2(dx,dz);
+  let aim=visit&&visit.pause?Math.atan2((visit.plate?.g.position.x??trough.x)-p.x,trough.z-p.z):visit?.route?.length?Math.atan2(dx,dz):returning||visit||following?pursuitAngle(pig,dx,dz,d):!seeking&&pig.watching?Math.atan2(toX,toZ):Math.atan2(dx,dz);
   let gap=Math.atan2(sin(aim-root.rotation.y),cos(aim-root.rotation.y));
-  if(!visit&&!following&&!seeking&&!pig.watching&&(pig.wait>0||pig.snack))gap=0;
+  if(!returning&&!visit&&!following&&!seeking&&!pig.watching&&(pig.wait>0||pig.snack))gap=0;
   let turn=clamp(gap*(1-Math.exp(-dt*(pig.watching?4.8:7))),-3.2*dt,3.2*dt);
   root.rotation.y+=turn;
   let lead=pig.watching?clamp((gap-turn)*.79,-.3,.3):clamp(gap*.12,-.12,.12);
@@ -6614,6 +6704,9 @@ function walkHerd(dt){
   }
   if(visit){
    speed=visit.pause?0:min(2.5,d*9)*max(0,cos(gap));dx=sin(aim)*d;dz=cos(aim)*d
+  }
+  if(returning){
+   speed=2.42*max(0,cos(gap));dx=sin(aim)*d;dz=cos(aim)*d
   }
   if(hesitating)speed=0;
   if(seeking&&!hesitating&&d<reach+.14*root.scale.x+.08&&abs(gap)<.32){
@@ -6630,11 +6723,11 @@ function walkHerd(dt){
   }
   avoid(player.position,.85*(1+root.scale.x));
   for(let other of herd)if(other!==pig)avoid(other.root.position,.795*(root.scale.x+other.root.scale.x));
-  if(blocked||seeking||following||visit){
+  if(returning||blocked||seeking||following||visit){
    for(let o of obstacles)avoid(o,o.r+(following?.65:.75)*root.scale.x);
    if(blocked)speed=0
   }
-  if(following||visit){
+  if(returning||following||visit){
    // Separation may redirect a follower, but never snap it across the scene.
    let delta=hypot(x-p.x,z-p.z),limit=7.65*dt;
    if(delta>limit){x=mix(p.x,x,limit/delta);z=mix(p.z,z,limit/delta)}
@@ -6642,7 +6735,7 @@ function walkHerd(dt){
   }
   nudge(p,x-p.x,z-p.z,root.scale.x,dt,seeking);
   let stepDistance=hypot(x-p.x,z-p.z);
-  p.set(x,height(x,z),z);
+  p.set(x,pigGround(x,z,root.scale.x),z);
   trackFeet(pig,root,stepDistance,root.scale.x);
   if(blocked||!staying&&pig.wait<=0&&hypot(goal.x-x,goal.z-z)<.12){
    goal.copy(p);pig.wait=blocked?.35:1.2+Math.random()*3.4
@@ -6660,7 +6753,7 @@ function walkHerd(dt){
   let t=pig.phase,w=clamp(pig.pace/1.3),bob=sin(t),lift=cos(t);
   let sx=sin(root.rotation.y)*.52*root.scale.x,sz=cos(root.rotation.y)*.52*root.scale.x;
   let slope=(height(x+sx,z+sz)-height(x-sx,z-sz))/(1.04*root.scale.x);
-  torso.position.y=.732+.009*bob+w*(.033-.039*cos(2*t))+gallop*(.04-.045*cos(2*t));
+  torso.position.y=(pig.plump?.81:.732)+.009*bob+w*(.033-.039*cos(2*t))+gallop*(.04-.045*cos(2*t));
   torso.rotation.set(-Math.atan(slope)+(.026+.052*gallop)*bob,0,.04*w*bob);
   if(hesitating)head.rotation.z=.14*sin(PI*pig.seekTime/HESITATE_SECONDS);
   else head.rotation.z=0;
@@ -6671,8 +6764,9 @@ function walkHerd(dt){
   pig.curl.rotation.x=.066+(.04+.2*w+.11*gallop)*sin(t-.52);
   for(let ear of pig.ears)ear.rotation.x=-.052+w*(.14+.085*gallop)*sin(2*t-.4);
   for(let eye of pig.eyes)eye.scale.y=pig.chomp>.65?.12:clamp(abs(pig.blink+.06)*18,.09,1);
-  let footSwing=footArc(bob)*w*(1+.21*gallop);
-  let pos=geo.attributes.position,norm=geo.attributes.normal,base=pigSkin.attributes.normal.array;
+  let footSwing=footArc(bob)*(pig.plump?.52:1)*w*(1+.21*gallop);
+  let pos=geo.attributes.position,norm=geo.attributes.normal,base=pig.source.attributes.normal.array;
+  let pigRest=pig.bind,pigWeights=pig.weights;
   for(let j=0;j<pigWeights.length;j++){
    let leg=pigWeights[j],k=3*j,x0=pigRest[k],z0=pigRest[k+2],dir=x0*z0>0?1:-1;
    let a=head.rotation.y*T.MathUtils.smoothstep(z0,-.27,.53)*(1-leg),c=cos(a),s=sin(a);
