@@ -4874,6 +4874,42 @@ for(let i=0;i<106;i++){
  let a=i*2.4,r=range(196,276),h=range(31,63);
  add(pebble,pick([0x598b93,0x59858d,0x477987]),r*cos(a),-13,r*sin(a),range(30,73),h,range(36,77))
 }
+// Keep the existing trees intact. Place fruit against the actual lower faces of
+// each crown, without advancing the meadow's random sequence.
+const appleGeo=new T.IcosahedronGeometry(1,2),appleLeaf=new T.IcosahedronGeometry(1,1);
+for(let i=0,p=appleGeo.attributes.position;i<p.count;i++){
+ let x=p.getX(i),y=p.getY(i),z=p.getZ(i),w=1+.13*y;
+ p.setXYZ(i,x*w,y-.19*Math.exp(-11*(x*x+z*z))*Math.sign(y),z*w)
+}
+appleGeo.computeVertexNormals();
+function fruitPart(geo,tone,x,y,z,w,h,d,rz=0){
+ dummy.position.set(x,y,z);dummy.rotation.set(0,0,rz);dummy.scale.set(w,h,d);
+ dummy.updateMatrix();
+ if(!batches.has(geo))batches.set(geo,[]);
+ batches.get(geo).push([dummy.matrix.clone(),color(tone)])
+}
+function hangApples(x,y,z,s,canopy,hash){
+ let vertices=[],pos=crown.attributes.position;
+ for(let [matrix] of canopy)for(let i=0;i<pos.count;i++)vertices.push(new V().fromBufferAttribute(pos,i).applyMatrix4(matrix));
+ let count=x===-7&&z===6?4:2+floor(hash*100)%3;
+ let ray=new T.Ray(new V(),new V(0,1,0)),hit=new V();
+ for(let i=0;i<count;i++){
+  let a=hash*tau+i*tau/count+.18*sin(i*5),u,v,low=Infinity;
+  for(let radius=2.5-.22*(i%2);radius>1&&low===Infinity;radius-=.17){
+   u=x+s*radius*sin(a);v=z+s*radius*cos(a);
+   ray.origin.set(u,y-2,v);
+   for(let k=0;k<vertices.length;k+=3){
+    if(ray.intersectTriangle(vertices[k],vertices[k+1],vertices[k+2],false,hit))low=min(low,hit.y)
+   }
+  }
+  if(!Number.isFinite(low))continue;
+  let r=(.202+.016*cos(i*4))*s,stem=s*(.102+.059*(i%3)),cy=low-stem-r*.81;
+  fruitPart(appleGeo,[0xf54935,0xe63227,0xff5436,0xeb3224][i],u,cy,v,r,r*.97,r);
+  fruitPart(trunk,0x663e20,u,low-stem*.5,v,.023*s,stem+.14*s,.023*s);
+  let dir=i%2?1:-1;
+  fruitPart(appleLeaf,0x98c843,u+dir*.085*s,cy+r*.96,v,.117*s,.038*s,.064*s,dir*.41)
+ }
+}
 function tree(x,z,s){
  let y=height(x,z),h=4.45*s;
  obstacles.push({x,z,r:.34*s,h:h*1.6});
@@ -4888,6 +4924,10 @@ function tree(x,z,s){
  }
  let shade=color(tone).multiplyScalar(j<5?range(.73,1.06):range(1.08,1.4));
  add(crown,shade,x+dx,y+h+range(-.52,.35)*s+(j<5?0:1.17*s),z+dz,range(1.3,1.92)*s,range(1.13,1.84)*s,1.63*s,range(-.45,.45))
+ }
+ let hash=abs(sin(x*47.23+z*19.47)*921.27)%1;
+ if(tone===0x42883c&&s>=1&&(hash<.26||(x===-7&&z===6))){
+  hangApples(x,y,z,s,batches.get(crown).slice(-8),hash)
  }
 }
 for(let [x,z,s] of [[-7,6,1.18],[8,4,.94],[13,10,1.25],[-13,12,1],[6,-9,1.15],[-9,-7,.8]])tree(x,z,s);
@@ -4958,15 +4998,15 @@ function grassAround(x,z){
 // Carrot states: rooted -> flying -> loose -> held. Each keeps its own portions.
 // Each bite removes a third of the orange body measured from the tip.
 // All three meshes share the same outer profile and an unscaled leafy crown.
-const rootProfile=[[0,-.44],[.037,-.34],[.098,-.06],[.128,.17],[.119,.24],[.08,.276],[0,.282]];
+const rootProfile=[[0,-.44],[.012,-.436],[.021,-.42],[.037,-.34],[.069,-.204],[.098,-.06],[.117,.056],[.127,.153],[.128,.18],[.125,.215],[.119,.24],[.106,.257],[.08,.273],[.047,.28],[0,.282]];
 function portion(bites){
  const cut=mix(-.44,.282,bites/3),center=.5*(cut+.282);
  const outer=rootProfile.filter(([,y])=>y>cut);
  const [r1,y1]=outer[0],[r0,y0]=rootProfile[rootProfile.length-outer.length-1];
  const radius=mix(r0,r1,(cut-y0)/(y1-y0));
  const rings=bites?[[0,cut+.027],[radius*.46,cut+.022],[radius*.82,cut+.008],[radius,cut],
-  [radius+.005,cut+.041],...outer]:rootProfile;
- const geo=new T.LatheGeometry(rings.map(([r,y])=>new T.Vector2(r,y-center)),bites?40:24);
+  [radius+.005,cut+.019],...outer.filter(([,y])=>y>cut+.021)]:rootProfile;
+ const geo=new T.LatheGeometry(rings.map(([r,y])=>new T.Vector2(r,y-center)),40);
  const pos=geo.attributes.position,colors=[];
  for(let i=0;i<pos.count;i++){
   let ring=i%rings.length,a=floor(i/rings.length)*tau/40;
@@ -4974,9 +5014,18 @@ function portion(bites){
    let scallop=.012*cos(5*a)+.006*sin(3*a)+.005*cos(8*a);
    pos.setY(i,pos.getY(i)+scallop*ring/3)
   }
-  colors.push(...color(!bites||ring>3?0xff7316:ring===3?0xff9134:ring===2?0xffc05a:0xffa634).toArray())
+  let y=rings[ring][1],f=clamp((y+.44)/.722);
+  geo.attributes.uv.setY(i,bites&&ring<3?0:f);
+  let skinTone=color(0xff9745).lerp(color(0xff842f),f).lerp(color(0xffaa58),T.MathUtils.smoothstep(f,.78,1));
+  colors.push(...(bites&&ring<=3?color(ring===3?0xff9f48:ring===2?0xffcb77:0xffb451):skinTone).toArray())
  }
  geo.setAttribute('color',new T.Float32BufferAttribute(colors,3));geo.computeVertexNormals();
+ const normal=geo.attributes.normal;
+ for(let i=0;i<rings.length;i++){
+  let last=pos.count-rings.length+i;
+  let n=new V().fromBufferAttribute(normal,i).add(new V().fromBufferAttribute(normal,last)).normalize();
+  normal.setXYZ(i,n.x,n.y,n.z);normal.setXYZ(last,n.x,n.y,n.z)
+ }
  const contacts=[[-.405,.018],[-.235,.062],[-.065,.098],[.085,.121],[.18,.132],[.245,.104]]
   .filter(([y])=>y>cut).map(([y,r])=>[y-center,r]);
  if(bites)contacts.unshift([cut+.022-center,radius]);
@@ -4987,25 +5036,69 @@ function showPortion(o){
  const {geo,cut,center}=portions[o.bites];
  o.root.geometry=geo;
  if(o.rootOutline)o.rootOutline.geometry=geo;
- for(let band of o.bands){
-  band.visible=band.userData.y>cut+.022;
-  band.position.y=band.userData.y-center
- }
  o.leaves.position.y=.25-center
 }
-const leafGeo=new T.OctahedronGeometry(1),orange=new T.MeshStandardMaterial({vertexColors:true,roughness:.87}),leafM=[0x338632,0x6abb26,0x9bd732].map(matte);
-const stripe=new T.TorusGeometry(1,.039,5,24),stripeMat=matte(0xe9590c);
+// Paint a few short, soft creases in root coordinates so bites never stretch them.
+function carrotSkin(){
+ const surface=document.createElement('canvas');surface.width=surface.height=512;
+ const ctx=surface.getContext('2d');
+ ctx.fillStyle='white';ctx.fillRect(0,0,512,512);ctx.lineCap='round';
+ for(let [u,y,len,bend] of [[.11,.175,56,3],[.18,.143,24,-1],[.48,.09,78,-4],[.78,.153,62,4],[.91,-.023,42,-2],[.25,-.059,73,3],[.62,-.113,58,-4],[.4,-.22,42,2],[.83,-.238,49,-2]]){
+  let x=u*512,v=(.282-y)/.722*512;
+  for(let i=0;i<2;i++){
+   ctx.strokeStyle=i?'#ffdbb9':'#fff2df';ctx.lineWidth=i?3.6:8;
+   ctx.beginPath();ctx.moveTo(x-len/2,v);
+   ctx.bezierCurveTo(x-len*.16,v+bend,x+len*.22,v-1,x+len/2,v+bend);
+   ctx.stroke()
+  }
+ }
+ const tex=new T.CanvasTexture(surface);tex.colorSpace=T.SRGBColorSpace;return tex
+}
+const orange=new T.MeshStandardMaterial({map:carrotSkin(),vertexColors:true,roughness:.96});
+const leafMat=new T.MeshStandardMaterial({vertexColors:true,roughness:.92});
+// Sweep a thick oval section along a bending stem. The pole spacing rounds both ends.
+function carrotLeaf(reach,bow,width,shade,twist){
+ const p=[],indices=[],rgb=[],rows=14,sides=10;
+ for(let j=0;j<=rows;j++){
+  let t=.5-.5*cos(PI*j/rows),r=sin(PI*j/rows)*(.37+.91*t);
+  let x=-bow*t*(.16+.84*t),y=reach*t*(1+.47*(1-t));
+  let tilt=Math.atan2(bow*(.16+1.68*t),reach*(1.47-.94*t));
+  let tint=color(0x48843b).lerp(color(shade),T.MathUtils.smoothstep(t,0,.84));
+  for(let k=0;k<sides;k++){
+   let a=tau*k/sides,across=width*r*sin(a);
+   let thick=r*(.029*cos(a)+.009*sin(a)**2)+across*t*twist;
+   p.push(x+thick*cos(tilt),y+thick*sin(tilt),across);
+   rgb.push(...tint.toArray());
+   if(j){
+    let b=j*sides+k,c=j*sides+(k+1)%sides;
+    indices.push(b-sides,b,c,b-sides,c,c-sides)
+   }
+  }
+ }
+ let g=new T.BufferGeometry();
+ g.setAttribute('position',new T.Float32BufferAttribute(p,3));
+ g.setAttribute('color',new T.Float32BufferAttribute(rgb,3));
+ g.setIndex(indices);g.computeVertexNormals();return g
+}
+const leafCluster=[
+ carrotLeaf(.475,.051,.071,0xa5d757,.16),
+ carrotLeaf(.353,.206,.079,0x83c552,-.21),
+ carrotLeaf(.315,.249,.076,0x98d452,.18),
+ carrotLeaf(.407,.161,.075,0x66b34b,-.23),
+ carrotLeaf(.285,.248,.08,0x88c84c,.16),
+ carrotLeaf(.386,.164,.075,0xb1da5e,-.14),
+ carrotLeaf(.312,.225,.07,0x78bd51,.21)
+];
 let roots=[],held=null,focus=null,pulling=null,pull=0,chew=0,bite=0,kick=0,hint=0,respawns=[];
 function plant(x,z){
- let g=group(),bands=[],root=mesh(g,portions[0].geo,orange);g.position.set(x,height(x,z)-.035+portions[0].center,z);
- for(let [y,r] of [[.126, .125],[-.04,.102],[-.197,.073]]){let o=mesh(g,stripe,stripeMat,0,y);o.rotation.x=PI/2+.035;o.scale.setScalar(r);o.userData.y=y;bands.push(o)}
+ let g=group(),root=mesh(g,portions[0].geo,orange);g.position.set(x,height(x,z)-.035+portions[0].center,z);
  let leaves=group(g,0,.25);
- for(let i=0;i<7;i++){
- let a=i*2.4,b=group(leaves);b.rotation.order='YXZ';b.rotation.y=a;b.rotation.z=i?.45+sin(i)*.25:0;
- ball(b,leafM[i%3],0,.21,0,.074,range(.184,.27),.045,leafGeo)
+ for(let i=0;i<leafCluster.length;i++){
+  let blade=mesh(leaves,leafCluster[i],leafMat);
+  blade.rotation.y=i*2.4;blade.scale.y=range(.92,1.07)
  }
  g.rotation.y=range(0,tau);
- let obj={g,root,bands,leaves,x,z,state:'rooted',bites:0};showPortion(obj);roots.push(obj);return obj
+ let obj={g,root,leaves,x,z,state:'rooted',bites:0};showPortion(obj);roots.push(obj);return obj
 }
 function spawn(outside=false){
  for(let i=0;i<80;i++){
@@ -5023,7 +5116,7 @@ const outlineMat=new T.MeshBasicMaterial({color:0xfffee1,side:T.BackSide});
 function outline(o,on){
  if(!o)return;
  if(!o.lines&&on){
- o.lines=[];let parts=[];o.g.traverse(m=>{if(m.isMesh&&m.geometry!==stripe)parts.push(m)});
+ o.lines=[];let parts=[];o.g.traverse(m=>{if(m.isMesh)parts.push(m)});
  for(let m of parts){let l=new T.Mesh(m.geometry,outlineMat);l.scale.set(1.23,1.095,1.23);m.add(l);if(m===o.root)o.rootOutline=l;o.lines.push(l)}
  }
  if(o.lines)for(let l of o.lines)l.visible=on
