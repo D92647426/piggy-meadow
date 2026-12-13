@@ -41,7 +41,7 @@ body{touch-action:none;overscroll-behavior:none;-webkit-user-select:none;-webkit
 #moods[hidden]{display:none}
 #moods button{color:inherit;font:600 14px system-ui;border:0;background:transparent;padding:11px;border-radius:16px;cursor:pointer}
 #moods button:hover,#moods button:active{background:#ffffff36}
-#moods button:first-child{grid-column:span 2}
+#moods button{white-space:nowrap}
 #hud:has(#moods:not([hidden])) :is(#guide,#tip,#aim,#action){visibility:hidden}
 @media(orientation:landscape) and (max-height:520px){
  .touch #moods{top:12px;left:max(74px,calc(env(safe-area-inset-left) + 58px));grid-template-columns:repeat(4,1fr);background:#17362eee}
@@ -4496,19 +4496,33 @@ const tailBounce=spring(21,.48);
 tube(tail,peach,[[0,0,0],[.01,.105,-.125],[.078,.14,-.183],[.093,.085,-.248],[.035,-.002,-.278],[-.045,-.039,-.216],[-.06,.019,-.155],[-.028,.115,-.146],[.028,.193,-.211]],.032);
 let mouth=group(face,0,-.31,faceZ(0,-.31)+.091);
 let bend=0,turnRate=0;
+// The stance foot travels backwards at nearly the ground speed.
+// Ease over the toe at each end, then lift the opposite diagonal pair.
+function footArc(bob){return .2*bob*(1+.16*bob*bob)}
 function poseSkin(bob){
  let xyz=skinGeo.attributes.position.array,norm=skinGeo.attributes.normal.array;
- face.rotation.y=bend;
- let lift=cos(phase),twist=turnRate/10;
+ let puzzled=mood===7&&elapsed<moodUntil&&!airborne&&!down&&bite<.02;
+ let age=elapsed-moodStart;
+ let tilt=puzzled?.165*T.MathUtils.smoothstep(age,0,.33)*T.MathUtils.smoothstep(moodUntil-elapsed,0,.3):0;
+ face.rotation.set(0,bend,tilt);
+ let lift=cos(phase),twist=turnRate/10,reach=footArc(bob)*(1-.64*abs(twist));
+ let nod=stride*.038*bob,roll=stride*.045*bob;
+ let heave=stride*(.023-.031*cos(phase*2));
  for(let i=0;i<rest.length;i+=3){
  let x=rest[i],y=rest[i+1],z=rest[i+2],leg=legWeights[i/3];
  let ang=bend*T.MathUtils.smoothstep(z,-.27,.53)*(1-leg),c=cos(ang),s=sin(ang);
  let dir=x*z>0?1:-1,step=leg*stride*dir,raise=max(0,lift*dir)*stride;
- xyz[i]=x*c+z*s+step*bob*twist*.077+leg*x*raise*.095;
- xyz[i+1]=y+leg*(raise*.093+.084*airPose);
- xyz[i+2]=z*c-x*s+step*bob*(.128-.05*abs(twist))-leg*z*.105*airPose;
- norm[i]=baseNormals[i]*c+baseNormals[i+2]*s;
- norm[i+1]=baseNormals[i+1];
+ let u=x*c+z*s+step*bob*twist*.077+leg*x*raise*.095;
+ let v=y+leg*(raise*.127+.084*airPose-heave+nod*z-roll*x);
+ let nx=baseNormals[i]*c+baseNormals[i+2]*s,ny=baseNormals[i+1];
+ if(tilt&&z>0){
+  let a=tilt*T.MathUtils.smoothstep(z,.08,.55)*(1-leg),ct=cos(a),st=sin(a);
+  let orig=u;u=u*ct-v*st;v=v*ct+orig*st;
+  orig=nx;nx=nx*ct-ny*st;ny=ny*ct+orig*st
+ }
+ xyz[i]=u;xyz[i+1]=v;
+ xyz[i+2]=z*c-x*s+step*reach-leg*(z*.105*airPose+nod*y);
+ norm[i]=nx;norm[i+1]=ny;
  norm[i+2]=baseNormals[i+2]*c-baseNormals[i]*s
  }
  skinGeo.attributes.position.needsUpdate=skinGeo.attributes.normal.needsUpdate=true
@@ -5344,7 +5358,7 @@ window.addEventListener('mousemove',orbit);
 canvas.onwheel=e=>{e.preventDefault();distance=clamp(distance*Math.exp(e.deltaY*.001),1.84,10)};
 window.addEventListener('keydown',e=>{
  if(!e.repeat&&e.code==='KeyB'){toggleMoods();return}
- if(!e.repeat&&/^Digit[0-6]$/.test(e.code)){chooseMood(+e.code.slice(-1));return}
+ if(!e.repeat&&/^Digit[0-7]$/.test(e.code)){chooseMood(+e.code.slice(-1));return}
  if(e.code==='Escape')$('moods').hidden=true;
  if(e.code==='Space'){e.preventDefault();if(!e.repeat)jump();return}
  if(e.code==='F1'){e.preventDefault();if(!e.repeat)$('hud').hidden=!$('hud').hidden;return}
@@ -5466,10 +5480,13 @@ function move(dt){
  blob.position.y=.019-groundGap;soft.opacity=1/(1+2.5*groundGap);
  airPose=mix(airPose,airborne?1:0,1-Math.exp(-18*dt));
  let squash=landing.step(0,dt,.09);
- stride=mix(stride,!airborne&&(moving||abs(turnRate)>1)?1:0,min(1,dt*18));phase+=dt*stride*(speed>4?18:11);
+ let travelled=hypot(p.x-previousPosition.x,p.z-previousPosition.z);
+ let effort=moving?clamp(travelled/(max(dt,.001)*1.75)):0;
+ stride=mix(stride,airborne?0:max(effort,clamp(abs(turnRate)*.19)),min(1,dt*18));
+ if(!airborne)phase+=max(moving?travelled*(speed>4?3:5)/max(.48,effort):0,abs(travel)*1.55);
  let bob=sin(phase),s=sin(elapsed*2.8);
  let slope=(height(p.x+.58*sin(heading),p.z+.58*cos(heading))-height(p.x-.58*sin(heading),p.z-.58*cos(heading)))/1.16;
- body.position.y=.732+.62*squash+.009*s+stride*(.037-.05*cos(phase*2))-.092*pull+.085*kick;
+ body.position.y=.732+.62*squash+.009*s+stride*(.023-.031*cos(phase*2))-.092*pull+.085*kick;
  body.rotation.x=-Math.atan(slope)*(1-airPose)-airPose*clamp(verticalSpeed*.03,-.15,.15)+.022*s+.038*stride*bob+.32*pull+.08*throwPower()-.24*kick+.079*bite;
  body.rotation.z=.045*bob*stride-.012*turnRate+.024*pull*sin(elapsed*46);
  body.scale.set(1+.04*bite-.46*squash,1+.009*s-.044*pull+squash,1+.035*pull-.32*squash);
@@ -5612,7 +5629,7 @@ function walkHerd(dt){
   }
   mudSteps(pig,root,speed,dt,root.scale.x);
   pig.pace=mix(pig.pace,max(speed,min(.92,abs(turn)*.31/max(.001,dt))),1-Math.exp(-10*dt));
-  pig.phase+=dt*(2+pig.pace*4.6);
+  pig.phase+=dt*(pig.pace>.1?5*max(1.3,pig.pace)/root.scale.x:2);
   pig.blink-=dt;if(pig.blink<-.12)pig.blink=2.4+Math.random()*3;
   // Keep the player visible when another pig crosses the camera arm.
   let cam=aimPoint.copy(p);cam.y+=.68*root.scale.y;cam.applyMatrix4(camera.matrixWorldInverse);
@@ -5631,13 +5648,14 @@ function walkHerd(dt){
   pig.curl.rotation.x=.066+(.04+.2*w)*sin(t-.52);
   for(let ear of pig.ears)ear.rotation.x=-.052+w*.14*sin(2*t-.4);
   for(let eye of pig.eyes)eye.scale.y=pig.chomp>.65?.12:clamp(abs(pig.blink+.06)*18,.09,1);
+  let footSwing=footArc(bob)*w;
   let pos=geo.attributes.position,norm=geo.attributes.normal,base=pigSkin.attributes.normal.array;
   for(let j=0;j<pigWeights.length;j++){
    let leg=pigWeights[j],k=3*j,x0=pigRest[k],z0=pigRest[k+2],dir=x0*z0>0?1:-1;
    let a=head.rotation.y*T.MathUtils.smoothstep(z0,-.27,.53)*(1-leg),c=cos(a),s=sin(a);
    pos.array[k]=x0*c+z0*s;
-   pos.array[k+1]=pigRest[k+1]+leg*(w*.093*max(0,lift*dir)+z0*pig.tilt);
-   pos.array[k+2]=z0*c-x0*s+leg*w*.128*bob*dir;
+   pos.array[k+1]=pigRest[k+1]+leg*(w*(.127*max(0,lift*dir)-.033+.039*cos(2*t)-.04*bob*x0)+z0*pig.tilt);
+   pos.array[k+2]=z0*c-x0*s+leg*footSwing*dir;
    norm.array[k]=base[k]*c+base[k+2]*s;
    norm.array[k+2]=base[k+2]*c-base[k]*s
   }
@@ -5645,8 +5663,8 @@ function walkHerd(dt){
  }
 }
 // Facial features follow the same head joint as the snout, even upside down.
-const moods=['自然','开心','吃东西','伤心','难过','兴奋','生气'];
-let mood=0,moodUntil=0,shownMood=0;
+const moods=['自然','开心','吃东西','伤心','难过','兴奋','生气','不猪到耶'];
+let mood=0,moodStart=0,moodUntil=0,shownMood=0;
 const glint=new T.MeshBasicMaterial({color:0xfffdf2}),tearMat=matte(0x7ad6ff),blushMat=matte(0xff8084);
 const features=eyes.map((eye,i)=>{
  const side=i?1:-1,anchor=group(face);
@@ -5662,6 +5680,13 @@ const features=eyes.map((eye,i)=>{
  line(angry,ink,[[.141,.05],[.181,.069],[.225,.096],[.271,.12]],.016);
  line(softEye,ink,[[.171,.003],[.192,-.009],[.218,-.014],[.241,-.01],[.26,.003]],.012);
  let tear=group(face),spark=group(anchor),wet=group(anchor);
+ const spiral=group(anchor,0,0,.018);
+ let coil=[];
+ for(let j=0;j<=56;j++){
+  let f=j/56,a=f*tau*1.73+.68,r=.005+.063*f;
+  coil.push([side*r*cos(a),r*sin(a),-.005*f*f])
+ }
+ tube(spiral,ink,coil,.0098);
  ball(tear,tearMat,0,0,0,.029,.047,.023);
  ball(tear,glint,-.008,.013,.021,.006);
  ball(wet,glint,-.013,.012,.05,.012);
@@ -5670,10 +5695,10 @@ const features=eyes.map((eye,i)=>{
   ball(spark,glint,x,y,.056,r,r*.29,.005);ball(spark,glint,x,y,.056,r*.29,r,.005)
  }
  for(let node of [anchor,cheek,brow,angry,softEye,tear])node.traverse(m=>{m.castShadow=false});
- return {side,cheek,brow,angry,softEye,tear,spark,wet}
+ return {side,cheek,brow,angry,softEye,tear,spark,wet,spiral}
 });
 function chooseMood(index){
- mood=index;moodUntil=elapsed+5;$('moods').hidden=true
+ mood=index;moodStart=elapsed;moodUntil=elapsed+(index===7?2.15:5);$('moods').hidden=true
 }
 function toggleMoods(){
  $('moods').hidden=!$('moods').hidden
@@ -5688,8 +5713,10 @@ function emote(){
  shownMood=m;
  let munch=m===2?.5-.5*cos((held&&down?chew/biteTime:elapsed*2.55)*tau):0;
  for(let i=0;i<2;i++){
-  let {side,cheek,brow,angry,softEye,tear,spark,wet}=features[i],eye=eyes[i];
-  eye.children[0].visible=m!==1&&m!==2&&m!==4;
+  let {side,cheek,brow,angry,softEye,tear,spark,wet,spiral}=features[i],eye=eyes[i];
+  eye.children[0].visible=m!==1&&m!==2&&m!==4&&m!==7;
+  spiral.visible=m===7;
+  if(m===7)spiral.rotation.z=side*.58*sin((elapsed-moodStart)*4.6);
   lids[i].visible=m===1;softEye.visible=m===2||m===4;
   cheek.visible=m===1||m===2||m===5||m===6;
   brow.visible=m===3||m===4;angry.visible=m===6;
