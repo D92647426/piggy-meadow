@@ -4409,6 +4409,7 @@ const skinGeo=sculpt(skin,[67,73,115],.02,[-.66,-.801,-1.02]);
 const hide=mesh(body,skinGeo,peach),rest=skinGeo.attributes.position.array.slice(),baseNormals=skinGeo.attributes.normal.array.slice();
 hide.frustumCulled=false;
 // Bake soft occlusion at the ear folds, muzzle and leg roots.
+function bakeSkin(geometry,rest){
 const tint=[],legWeights=new Float32Array(rest.length/3);
 for(let i=0;i<rest.length;i+=3){
  let x=abs(rest[i]),y=rest[i+1],z=rest[i+2];
@@ -4423,7 +4424,10 @@ for(let i=0;i<rest.length;i+=3){
  let blush=.075*Math.exp(-((x-.30)**2/.019+(y+.154)**2/.013+(z-.927)**2/.032));
  tint.push(1-shade*.54,1-shade-blush,1-shade*.8-blush*.48)
 }
-skinGeo.setAttribute('color',new T.Float32BufferAttribute(tint,3));
+geometry.setAttribute('color',new T.Float32BufferAttribute(tint,3));
+return legWeights
+}
+const legWeights=bakeSkin(skinGeo,rest);
 hide.material=peach.clone();hide.material.onBeforeCompile=peach.onBeforeCompile;hide.material.vertexColors=true;
 let eyes=[],ears=[];
 function faceZ(x,y){let a=.45,b=1.22;for(let j=0;j<22;j++){let z=(a+b)/2;if(skin(x,y,z)>0)b=z;else a=z}return a}
@@ -4444,11 +4448,12 @@ for(let side of [-1,1]){
 }
 let muzzle=group(face,0,-.159,faceZ(0,-.159)+.011);
 // Rounded oval snout with two inset nostril cavities.
-let snout=sculpt((x,y,z)=>{
+function noseField(x,y,z){
  let a=(sqrt((x/.19)**2+(y/.124)**2+abs(z/.078)**3)-1)*.099;
  let hole=(sqrt(((abs(x)-.064)/.034)**2+(y/.055)**2+((z-.08)/.048)**2)-1)*.04;
  return -blend(-a,hole,.009)
-},[86,58,40],.005,[-.213,-.143,-.097]);
+}
+let snout=sculpt(noseField,[86,58,40],.005,[-.213,-.143,-.097]);
 mesh(muzzle,snout,nose);
 for(let s of [-1,1])ball(muzzle,ink,.064*s,0,.047,.032,.052,.015);
 let tail=group(body,0,.312,-.695);
@@ -5149,9 +5154,102 @@ function move(dt){
  for(let eye of eyes)eye.scale.set(1,openness,.34+.66*openness);
  muzzle.position.y=-.157+.027*bite;mouth.position.y=-.337-(held?.bites||0)*.014+.027*bite;
 }
+// Share the player's silhouette and facial details, with a lighter walking mesh.
+const herd=[],pigSphere=new T.SphereGeometry(1,16,12);
+const pigSkin=sculpt(skin,[35,38,59],.04,[-.66,-.801,-1.02]);
+const pigRest=pigSkin.attributes.position.array,pigWeights=bakeSkin(pigSkin,pigRest);
+const pigNose=sculpt(noseField,[44,30,21],.01,[-.213,-.143,-.097]);
+body.name='torso';hide.name='skin';face.name='face';tail.name='curl';
+eyes.forEach((eye,i)=>eye.name='eye'+i);
+ears.forEach((ear,i)=>ear.hinge.name='ear'+i);
+for(let [x,z,size,yaw0] of [[-5.6,-4,.86,1.4],[.1,-6,.8,-.9],[5.5,-2,.93,2.2],[-4,4,.77,-1.3],[4,5,.88,-2.5]]){
+ const root=player.clone(),part=name=>root.getObjectByName(name);
+ scene.add(root);root.scale.setScalar(size);
+ root.position.set(x,height(x,z),z);root.rotation.y=yaw0;
+ root.traverse(o=>{
+  if(o.geometry===sphere)o.geometry=pigSphere;
+  if(o.geometry===snout)o.geometry=pigNose;
+  if(o.material===soft)o.material=soft.clone()
+ });
+ let geo=pigSkin.clone();
+ part('skin').geometry=geo;
+ herd.push({root,geo,torso:part('torso'),head:part('face'),curl:part('curl'),
+  ears:[part('ear0'),part('ear1')],eyes:[part('eye0'),part('eye1')],
+  home:root.position.clone(),goal:root.position.clone(),wait:herd.length*.45,
+  phase:herd.length*1.39,pace:0,speed:1,blink:1+herd.length*.74})
+}
+// Choose a clear straight walk. This routine only considers scenery and pigs.
+function wander(pig){
+ const p=pig.root.position;
+ for(let i=0;i<12;i++){
+  let angle=Math.random()*tau,len=2+Math.random()*5;
+  let dx=sin(angle),dz=cos(angle),x=p.x+dx*len,z=p.z+dz*len;
+  if(hypot(x-pig.home.x,z-pig.home.z)>max(13,hypot(p.x-pig.home.x,p.z-pig.home.z)-.1))continue;
+  if(obstacles.some(o=>{
+   let a=o.x-p.x,b=o.z-p.z,t=clamp(a*dx+b*dz,0,len);
+   return (a-t*dx)**2+(b-t*dz)**2<(o.r+.94)**2
+  }))continue;
+  pig.goal.set(x,0,z);pig.speed=.85+Math.random()*.85;return
+ }
+ pig.wait=.6
+}
+function walkHerd(dt){
+ for(let pig of herd){
+  let {root,goal,torso,head,geo}=pig,p=root.position;
+  pig.wait-=dt;
+  if(pig.wait<=0&&hypot(goal.x-p.x,goal.z-p.z)<.12)wander(pig);
+  let dx=goal.x-p.x,dz=goal.z-p.z,d=hypot(dx,dz);
+  let gap=Math.atan2(sin(Math.atan2(dx,dz)-root.rotation.y),cos(Math.atan2(dx,dz)-root.rotation.y));
+  if(pig.wait>0)gap=0;
+  root.rotation.y+=clamp(gap*(1-Math.exp(-7*dt)),-3.2*dt,3.2*dt);
+  let speed=pig.wait>0?0:pig.speed*max(0,cos(gap))*clamp(d*2.4);
+  let x=p.x+dx/(d||1)*speed*dt,z=p.z+dz/(d||1)*speed*dt;
+  let blocked=false;
+  function avoid(q,r){
+   let a=x-q.x,b=z-q.z,l=hypot(a,b);
+   if(l>=r-.00001)return;
+   blocked=true;x=q.x+(l?a/l:1)*r;z=q.z+(l?b/l:0)*r
+  }
+  avoid(player.position,1.7);
+  for(let other of herd)if(other!==pig)avoid(other.root.position,1.55);
+  if(blocked){
+   for(let o of obstacles)avoid(o,o.r+.88);
+   speed=0
+  }
+  p.set(x,height(x,z),z);
+  if(blocked||pig.wait<=0&&hypot(goal.x-x,goal.z-z)<.12){
+   goal.copy(p);pig.wait=blocked?.35:1.2+Math.random()*3.4
+  }
+  pig.pace=mix(pig.pace,speed,1-Math.exp(-10*dt));
+  pig.phase+=dt*(2+pig.pace*4.6);
+  pig.blink-=dt;if(pig.blink<-.12)pig.blink=2.4+Math.random()*3;
+  // Keep the player visible when another pig crosses the camera arm.
+  let cam=aimPoint.copy(p);cam.y+=.68*root.scale.y;cam.applyMatrix4(camera.matrixWorldInverse);
+  let occludes=cam.z>-.1-cameraArm&&cam.z<1&&hypot(cam.x,cam.y)<.78;
+  root.visible=!occludes&&p.distanceToSquared(player.position)<34**2&&frustum.intersectsSphere(cull.set(p,2));
+  if(!root.visible)continue;
+  let t=pig.phase,w=clamp(pig.pace/1.3),bob=sin(t),lift=cos(t);
+  let sx=sin(root.rotation.y)*.52,sz=cos(root.rotation.y)*.52;
+  let slope=(height(x+sx,z+sz)-height(x-sx,z-sz))/1.04;
+  torso.position.y=.732+.009*bob+w*(.033-.039*cos(2*t));
+  torso.rotation.set(-Math.atan(slope)+.026*bob,0,.04*w*bob);
+  head.rotation.y=clamp(gap*.12,-.12,.12);
+  pig.curl.rotation.x=.066+(.04+.2*w)*sin(t-.52);
+  for(let ear of pig.ears)ear.rotation.x=-.052+w*.14*sin(2*t-.4);
+  for(let eye of pig.eyes)eye.scale.y=clamp(abs(pig.blink+.06)*18,.09,1);
+  let pos=geo.attributes.position;
+  for(let j=0;j<pigWeights.length;j++){
+   let leg=pigWeights[j];if(!leg)continue;
+   let k=3*j,dir=pigRest[k]*pigRest[k+2]>0?1:-1;
+   pos.array[k+1]=pigRest[k+1]+leg*w*.093*max(0,lift*dir);
+   pos.array[k+2]=pigRest[k+2]+leg*w*.128*bob*dir
+  }
+  pos.needsUpdate=true
+ }
+}
 function update(dt){
  elapsed+=dt;hint-=dt;kick=max(0,kick-dt*3);bite=max(0,bite-dt*3.6);
- move(dt);view(dt);select();
+ move(dt);view(dt);walkHerd(dt);select();
  if(pulling){
  pull=min(1,pull+dt);pulling.g.position.y=height(pulling.x,pulling.z)-.035+portions[0].center+.185*pull;pulling.g.rotation.z=.067*sin(elapsed*42);
  if(pull>=1)release()
