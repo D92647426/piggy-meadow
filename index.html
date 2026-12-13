@@ -49,6 +49,17 @@ body{touch-action:none;overscroll-behavior:none;-webkit-user-select:none;-webkit
 }
 @media(max-width:360px){.touch #guide,.touch #tip{letter-spacing:-.4px;padding:4px 6px}}
 @media(max-width:395px){.touch #guide,.touch #tip{font-size:11px;left:56%}}
+#previews{position:absolute;display:flex;gap:6px;top:max(14px,env(safe-area-inset-top));right:max(14px,env(safe-area-inset-right));pointer-events:auto}
+#previews button{display:flex;align-items:center;justify-content:center;gap:5px;min-height:44px;padding:0 13px;border:1px solid #fff9dcb0;border-radius:24px;background:#193630b8;color:#fffef1;font:650 14px system-ui;cursor:pointer;white-space:nowrap;touch-action:manipulation}
+#previews button::before{content:"";border-left:7px solid currentColor;border-top:5px solid transparent;border-bottom:5px solid transparent}
+#previews button.playing,#previews button:active{color:#354727;background:#fff2be}
+#hud:has(#moods:not([hidden])) #previews{visibility:hidden}
+@media(max-width:740px){
+ #previews{gap:4px}
+ #previews button{font-size:13px;padding:0 9px}
+ .touch #guide,.touch #tip{top:max(66px,calc(env(safe-area-inset-top) + 52px));left:50%}
+}
+@media(max-width:345px){#previews button{padding:0 7px}}
 </style>
 <body>
 <div id="pad">
@@ -70,6 +81,11 @@ body{touch-action:none;overscroll-behavior:none;-webkit-user-select:none;-webkit
 <div id="action"></div><div id="tip"></div><div id="guide"></div>
 <button id="smile" title="表情 B" aria-label="表情"><svg width="28" height="28" viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="14" cy="14" r="11"/><path d="M9 11v1m10-1v1M9 17q5 6 10 0"/></svg></button>
 <div id="moods" hidden></div>
+<div id="previews" role="group" aria-label="动作预览">
+ <button type="button">猪攻击</button>
+ <button type="button">猪委屈</button>
+ <button type="button">猪强化</button>
+</div>
 </div>
 <script>/* The MIT License
 
@@ -5267,7 +5283,7 @@ function clearPads(){
  for(let b of $('pad').querySelectorAll('button'))b.classList.remove('pressed')
 }
 window.addEventListener('pointerdown',e=>{
- if(e.target.closest('#moods,#smile'))return;
+ if(e.target.closest('#moods,#smile,#previews'))return;
  $('moods').hidden=true;
  if(e.pointerType==='mouse'||e.pointerType==='')return;
  if(!touch)touchMode(true);
@@ -5391,6 +5407,7 @@ function hud(){
    if($('verb').textContent!==verb)$('verb').textContent=verb;
    if(focus&&innerHeight>innerWidth){cx=clamp(cx,17,83);cy=clamp(cy,24,58)}
    else if(a){cx=50;cy=max(22,(!active||hint>0?124:85)*100/innerHeight)}
+   if(a&&innerWidth<=740)cy=max(cy,((!active||hint>0?155:119)+max(0,$('previews').offsetTop-14))*100/innerHeight)
  }
  $('aim').style.left=cx+'%';$('aim').style.top=cy+'%';
  $('action').style.left=cx+'%';$('action').style.top='calc('+cy+'% - 57px)';
@@ -5581,8 +5598,37 @@ function nibble(pig,dt){
   sound(3900,0,.14,true,.11);sound(230,92,.095)
  }
  if(++o.bites===portions.length){
-  pig.mouth.remove(g);roots.splice(roots.indexOf(o),1);pig.snack=null
+  pig.mouth.remove(g);roots.splice(roots.indexOf(o),1);pig.snack=null;recruit(pig)
  }else showPortion(o)
+}
+const FOLLOW_SECONDS=300;
+function recruit(pig){
+ pig.followUntil=elapsed+FOLLOW_SECONDS;
+ pig.running=pig.closing=false; pig.followSpeed=0; pig.detour=null
+}
+// Steer around the first trunk or boulder on the approach. Keep the same
+// side until clear, including a perfectly head-on approach.
+function pursuitAngle(pig,dx,dz,d){
+ let p=pig.root.position,angle=Math.atan2(dx,dz);
+ if(d<2.6)return angle;
+ let u=dx/d,v=dz/d,first=min(4.8,d),hit=null,side=0;
+ for(let o of obstacles){
+  let x=o.x-p.x,z=o.z-p.z,along=x*u+z*v;
+  if(along<=0||along>=first)continue;
+  let cross=x*v-z*u;
+  if(abs(cross)<o.r+.84){hit=o;side=cross;first=along}
+ }
+ if(!hit){pig.detour=null;return angle}
+ if(pig.detour!==hit){pig.detour=hit;pig.passSide=side>0?-1:1}
+ let bearing=Math.atan2(hit.x-p.x,hit.z-p.z);
+ return bearing+pig.passSide*Math.asin(min(1,(hit.r+.93)/hypot(first,side)))
+}
+function followPace(pig,d,dt){
+ pig.closing=d>(pig.closing?2.55:3.22);
+ pig.running=d>(pig.running?4.65:7.4);
+ let desired=pig.closing?min(pig.running?7.65:2.97,max(.38,(d-2.48)*3.1)):0;
+ pig.followSpeed=mix(pig.followSpeed,desired,1-Math.exp(-dt*(desired>pig.followSpeed?5:9)));
+ return min(pig.followSpeed,max(0,d-2.45)/max(.001,dt))
 }
 function walkHerd(dt){
  for(let pig of herd){
@@ -5591,20 +5637,29 @@ function walkHerd(dt){
   // Distinct entry and exit radii avoid flickering at the edge of attention.
   pig.watching=rangeToPlayer<(pig.watching?4.6:3.65);
   if(pig.target&&(pig.target.state!=='loose'||(pig.seekTime+=dt)>5))pig.target=null;
-  let seeking=pig.target,staying=pig.watching||pig.snack||seeking;
+  if(pig.followUntil&&elapsed>=pig.followUntil){
+   pig.followUntil=0;pig.running=pig.closing=false;pig.followSpeed=0;pig.detour=null;
+   pig.home.copy(p);goal.copy(p);pig.wait=.3
+  }
+  let seeking=pig.target,following=pig.followUntil>elapsed&&!seeking&&!pig.snack;
+  let staying=following||pig.watching||pig.snack||seeking;
   if(!staying)pig.wait-=dt;
   if(!staying&&pig.wait<=0&&hypot(goal.x-p.x,goal.z-p.z)<.12)wander(pig);
-  let dest=seeking?seeking.g.position:goal;
+  let dest=seeking?seeking.g.position:following?player.position:goal;
   let dx=dest.x-p.x,dz=dest.z-p.z,d=hypot(dx,dz);
-  let aim=!seeking&&pig.watching?Math.atan2(toX,toZ):Math.atan2(dx,dz);
+  let aim=following?pursuitAngle(pig,dx,dz,d):!seeking&&pig.watching?Math.atan2(toX,toZ):Math.atan2(dx,dz);
   let gap=Math.atan2(sin(aim-root.rotation.y),cos(aim-root.rotation.y));
-  if(!seeking&&!pig.watching&&(pig.wait>0||pig.snack))gap=0;
+  if(!following&&!seeking&&!pig.watching&&(pig.wait>0||pig.snack))gap=0;
   let turn=clamp(gap*(1-Math.exp(-dt*(pig.watching?4.8:7))),-3.2*dt,3.2*dt);
   root.rotation.y+=turn;
   let lead=pig.watching?clamp((gap-turn)*.79,-.3,.3):clamp(gap*.12,-.12,.12);
   head.rotation.y=mix(head.rotation.y,lead,1-Math.exp(-16*dt));
   let reach=root.scale.x*1.04;
   let speed=seeking?1.95*max(0,cos(gap))*clamp((d-reach)*4):staying||pig.wait>0?0:pig.speed*max(0,cos(gap))*clamp(d*2.4);
+  if(following){
+   speed=followPace(pig,d,dt)*max(0,cos(gap));
+   dx=sin(aim)*d;dz=cos(aim)*d
+  }
   if(seeking&&d<reach+.22&&abs(gap)<.32){
    pig.lower+=dt;
    if(pig.lower>=.19)takeCarrot(pig)
@@ -5619,9 +5674,15 @@ function walkHerd(dt){
   }
   avoid(player.position,1.7);
   for(let other of herd)if(other!==pig)avoid(other.root.position,1.55);
-  if(blocked||seeking){
-   for(let o of obstacles)avoid(o,o.r+.75);
+  if(blocked||seeking||following){
+   for(let o of obstacles)avoid(o,o.r+(following?.65:.75));
    if(blocked)speed=0
+  }
+  if(following){
+   // Separation may redirect a follower, but never snap it across the scene.
+   let delta=hypot(x-p.x,z-p.z),limit=7.65*dt;
+   if(delta>limit){x=mix(p.x,x,limit/delta);z=mix(p.z,z,limit/delta)}
+   speed=min(delta,limit)/max(.001,dt)
   }
   p.set(x,height(x,z),z);
   if(blocked||!staying&&pig.wait<=0&&hypot(goal.x-x,goal.z-z)<.12){
@@ -5629,7 +5690,8 @@ function walkHerd(dt){
   }
   mudSteps(pig,root,speed,dt,root.scale.x);
   pig.pace=mix(pig.pace,max(speed,min(.92,abs(turn)*.31/max(.001,dt))),1-Math.exp(-10*dt));
-  pig.phase+=dt*(pig.pace>.1?5*max(1.3,pig.pace)/root.scale.x:2);
+  let gallop=T.MathUtils.smoothstep(pig.pace,3.1,6.5);
+  pig.phase+=dt*(pig.pace>.1?mix(5*max(1.3,pig.pace)/root.scale.x,21.5,gallop):2);
   pig.blink-=dt;if(pig.blink<-.12)pig.blink=2.4+Math.random()*3;
   // Keep the player visible when another pig crosses the camera arm.
   let cam=aimPoint.copy(p);cam.y+=.68*root.scale.y;cam.applyMatrix4(camera.matrixWorldInverse);
@@ -5639,22 +5701,22 @@ function walkHerd(dt){
   let t=pig.phase,w=clamp(pig.pace/1.3),bob=sin(t),lift=cos(t);
   let sx=sin(root.rotation.y)*.52,sz=cos(root.rotation.y)*.52;
   let slope=(height(x+sx,z+sz)-height(x-sx,z-sz))/1.04;
-  torso.position.y=.732+.009*bob+w*(.033-.039*cos(2*t));
-  torso.rotation.set(-Math.atan(slope)+.026*bob,0,.04*w*bob);
+  torso.position.y=.732+.009*bob+w*(.033-.039*cos(2*t))+gallop*(.04-.045*cos(2*t));
+  torso.rotation.set(-Math.atan(slope)+(.026+.052*gallop)*bob,0,.04*w*bob);
   let lookPitch=-Math.atan2(player.position.y+.76-p.y-.73*root.scale.y,rangeToPlayer);
   pig.tilt=mix(pig.tilt||0,pig.watching?clamp(lookPitch+Math.atan(slope),-.15,.15):0,1-Math.exp(-7*dt));
   let dip=seeking?clamp(pig.lower/.19):pig.snack?clamp(1-pig.snackAge/.28):0;
   torso.rotation.x+=pig.tilt*(1-dip)+.28*dip-.085*pig.chomp;
-  pig.curl.rotation.x=.066+(.04+.2*w)*sin(t-.52);
-  for(let ear of pig.ears)ear.rotation.x=-.052+w*.14*sin(2*t-.4);
+  pig.curl.rotation.x=.066+(.04+.2*w+.11*gallop)*sin(t-.52);
+  for(let ear of pig.ears)ear.rotation.x=-.052+w*(.14+.085*gallop)*sin(2*t-.4);
   for(let eye of pig.eyes)eye.scale.y=pig.chomp>.65?.12:clamp(abs(pig.blink+.06)*18,.09,1);
-  let footSwing=footArc(bob)*w;
+  let footSwing=footArc(bob)*w*(1+.21*gallop);
   let pos=geo.attributes.position,norm=geo.attributes.normal,base=pigSkin.attributes.normal.array;
   for(let j=0;j<pigWeights.length;j++){
    let leg=pigWeights[j],k=3*j,x0=pigRest[k],z0=pigRest[k+2],dir=x0*z0>0?1:-1;
    let a=head.rotation.y*T.MathUtils.smoothstep(z0,-.27,.53)*(1-leg),c=cos(a),s=sin(a);
    pos.array[k]=x0*c+z0*s;
-   pos.array[k+1]=pigRest[k+1]+leg*(w*(.127*max(0,lift*dir)-.033+.039*cos(2*t)-.04*bob*x0)+z0*pig.tilt);
+   pos.array[k+1]=pigRest[k+1]+leg*(w*((.127+.041*gallop)*max(0,lift*dir)-.033+.039*cos(2*t)-.04*bob*x0)+z0*pig.tilt);
    pos.array[k+2]=z0*c-x0*s+leg*footSwing*dir;
    norm.array[k]=base[k]*c+base[k+2]*s;
    norm.array[k+2]=base[k+2]*c-base[k]*s
@@ -5708,13 +5770,138 @@ moods.forEach((name,i)=>{
  let b=document.createElement('button');b.textContent=(i?i+' ':'')+name;
  b.onclick=()=>chooseMood(i);$('moods').append(b)
 });
-function emote(){
+// Reference clips use 50 ms frames. Poses are relative to the player's normal gait.
+function pulse(t,a,b,c,d){
+ const smooth=T.MathUtils.smoothstep;
+ return smooth(t,a,b)-smooth(t,c,d)
+}
+const previewClips=[
+ {seconds:.8,pose(t){
+  let load=pulse(t,0,.054,.054,.145),rush=pulse(t,.045,.167,.395,.69);
+  let air=pulse(t,.054,.15,.32,.55),settle=pulse(t,.45,.55,.55,.74);
+  return {z:-.088*load+.41*rush,y:.121*air,pitch:.11*load-.084*rush+.052*settle,
+   squash:.134*load-.035*air+.055*settle,stretch:.11*rush,reach:-.173*rush,
+   flap:-.19*load+.31*air-.13*settle,tail:-.20*rush,eyes:pulse(t,0,.042,.44,.605)}
+ }},
+ {seconds:.90,pose(t){
+  let flinch=pulse(t,0,.045,.045,.141),sink=pulse(t,.035,.21,.49,.817);
+  let fold=pulse(t,.044,.175,.31,.628),quiver=.026*sin(39*t)*sink;
+  return {z:-.14*flinch-.082*sink,pitch:-.135*flinch+.127*fold+.028*sink,
+   bank:quiver,squash:.172*sink,stretch:-.068*sink,fold:.078*fold,
+   flap:-.072*sink+.134*flinch+quiver,tail:-.30*sink,eyes:-pulse(t,0,.06,.62,.805)}
+ }},
+ {seconds:1.30,pose(t){
+  let ready=pulse(t,0,.065,.065,.19),load=pulse(t,.055,.214,.415,.59);
+  let surge=pulse(t,.352,.533,.65,.854),proud=pulse(t,.513,.736,.924,1.25);
+  let rays=pulse(t,.095,.285,.424,.626);
+  return {y:.031*surge,pitch:-.088*ready+.104*load-.036*proud,
+   squash:.133*load-.061*surge,stretch:.044*load,fold:.046*load,
+   flap:.18*surge-.17*load+.065*rays*sin(t*53),tail:.175*surge,
+   eyes:pulse(t,0,.063,.65,.829),rays}
+ }}
+];
+const previewLayer=group(player);
+previewLayer.add(body);
+// A flattened round eye with a slanting lid line. Reverse the slant for hurt.
+const previewEyes=eyes.map((eye,i)=>{
+ const holder=group(face);holder.position.copy(eye.position);holder.quaternion.copy(eye.quaternion);
+ const half=mesh(holder,new T.SphereGeometry(1,28,14,0,tau,PI/2,PI/2),ink);
+ half.position.z=.013;half.scale.set(.057,.063,.033);
+ half.castShadow=false;holder.visible=false;return holder
+});
+// A camera-facing burst of tapered rays and four-point sparks, depth-tested against the pig.
+const gold=group(),raysGeo=new T.BufferGeometry(),rayCount=38;
+gold.visible=false;
+const rayPositions=new T.BufferAttribute(new Float32Array(rayCount*18*3),3);
+const rayColors=[];
+for(let i=0;i<rayCount;i++){
+ for(let j=0;j<18;j++)rayColors.push(...color(j<3?0xffae1d:j<6?0xffef64:0xfff6a4).toArray())
+}
+raysGeo.setAttribute('position',rayPositions);raysGeo.setAttribute('color',new T.Float32BufferAttribute(rayColors,3));
+const raysMesh=mesh(gold,raysGeo,new T.MeshBasicMaterial({side:T.DoubleSide,vertexColors:true,transparent:true,depthWrite:false,toneMapped:false}));
+raysMesh.frustumCulled=raysMesh.castShadow=raysMesh.receiveShadow=false;
+function drawBurst(t,power){
+ gold.visible=power>0;
+ if(!gold.visible)return;
+ gold.position.copy(player.position);gold.position.y+=.65;
+ gold.quaternion.copy(camera.quaternion);gold.translateZ(-.17);
+ raysMesh.material.opacity=power;
+ let k=0;
+ for(let i=0;i<rayCount;i++){
+  let a=i*2.39996,dx=cos(a),dy=sin(a),wave=.5+.5*sin(i*77.3);
+  let age=clamp((t-.09-wave*.075)/.458);
+  let length=(.56+.71*wave)*power*(1+.14*sin(61*t+i));
+  let start=.46+.57*age*age,span=.019+.034*wave;
+  function point(d,w){rayPositions.setXYZ(k++,dx*d-dy*w,dy*d+dx*w,0)}
+  for(let size of [span,span*.47]){
+   point(start,-size);point(start,size);point(start+length*(size===span?1:.92),0)
+  }
+  let r=.71+wave*.55+age*.91,s=power*(.03+.064*wave)*(.62+.38*cos(36*t+i));
+  for(let sign of [-1,1]){
+   point(r-s*.24,0);point(r+s*.24,0);point(r,sign*s*.69);
+   point(r,-s*.24);point(r,s*.24);point(r+sign*s,0)
+  }
+ }
+ rayPositions.needsUpdate=true
+}
+const previewButtons=Array.from($('previews').querySelectorAll('button'));
+const pendingPreviews=[];
+let preview=null;
+previewButtons.forEach((button,index)=>button.onclick=()=>{
+ $('moods').hidden=true;
+ pendingPreviews.push(index);
+ button.blur()
+});
+function playPreview(dt){
+ previewLayer.position.set(0,0,0);previewLayer.rotation.set(0,0,0);previewLayer.scale.setScalar(1);
+ gold.visible=false;
+ for(let eye of previewEyes)eye.visible=false;
+ if(rollTime>=0)return null;
+ if(!preview&&pendingPreviews.length){
+  const index=pendingPreviews.shift();
+  preview={index,time:0};
+  previewButtons[index].classList.add('playing')
+ }
+ if(!preview)return null;
+ const clip=previewClips[preview.index],t=preview.time+=dt;
+ if(t>=clip.seconds){
+  previewButtons[preview.index].classList.remove('playing');
+  preview=null;return null
+ }
+ const {y=0,z=0,pitch=0,bank=0,squash=0,stretch=0,fold=0,reach=0,flap=0,tail:sway=0,eyes:lid=0,rays=0}=clip.pose(t);
+ previewLayer.rotation.set(pitch,0,bank);
+ previewLayer.scale.set(1+.42*squash,1-squash,1+stretch);
+ previewLayer.position.set(0,y-fold*.76,z);
+ const pos=skinGeo.attributes.position;
+ for(let j=0;j<legWeights.length;j++){
+  let w=legWeights[j];if(!w)continue;
+  let k=j*3,front=rest[k+2];
+  pos.array[k+1]+=w*(fold+pitch*front);
+  pos.array[k+2]+=w*(reach*(front>0?1:.58)-fold*front)
+ }
+ pos.needsUpdate=true;
+ for(let i=0;i<2;i++){
+  ears[i].hinge.rotation.x-=flap;
+  ears[i].hinge.rotation.z+=ears[i].side*.14*min(0,lid);
+  let eye=eyes[i],mask=previewEyes[i],amount=abs(lid);
+  mask.visible=amount>.4;eye.children[0].visible=!mask.visible;
+  mask.quaternion.copy(eye.quaternion);
+  mask.rotateZ((i?1:-1)*lid*.51);
+  mask.scale.set(1,.76+.24*amount,1);
+  eye.scale.y=1-amount
+ }
+ tail.rotation.x+=sway;
+ if(rays>0)drawBurst(t,rays);
+ return 0
+}
+function emote(expression){
  let m=rollTime>=0?(rollTime>.74&&rollTime<1.93?1:0):held&&down||bite>.02?2:elapsed<moodUntil&&mood?mood:airborne?5:0;
+ if(expression!==null)m=expression;
  shownMood=m;
  let munch=m===2?.5-.5*cos((held&&down?chew/biteTime:elapsed*2.55)*tau):0;
  for(let i=0;i<2;i++){
   let {side,cheek,brow,angry,softEye,tear,spark,wet,spiral}=features[i],eye=eyes[i];
-  eye.children[0].visible=m!==1&&m!==2&&m!==4&&m!==7;
+  eye.children[0].visible=!previewEyes[i].visible&&m!==1&&m!==2&&m!==4&&m!==7;
   spiral.visible=m===7;
   if(m===7)spiral.rotation.z=side*.58*sin((elapsed-moodStart)*4.6);
   lids[i].visible=m===1;softEye.visible=m===2||m===4;
@@ -5739,7 +5926,7 @@ function emote(){
 }
 function update(dt){
  elapsed+=dt;hint-=dt;kick=max(0,kick-dt*3);bite=max(0,bite-dt*3.6);
- move(dt);emote();view(dt);walkHerd(dt);select();
+ move(dt);view(dt);emote(playPreview(dt));walkHerd(dt);select();
  if(pulling){
  pull=min(1,pull+dt);pulling.g.position.y=height(pulling.x,pulling.z)-.035+portions[0].center+.185*pull;pulling.g.rotation.z=.067*sin(elapsed*42);
  if(pull>=1)release()
