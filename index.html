@@ -4487,7 +4487,9 @@ function noseField(x,y,z){
 let snout=sculpt(noseField,[86,58,40],.005,[-.213,-.143,-.097]);
 mesh(muzzle,snout,nose);
 for(let s of [-1,1])ball(muzzle,ink,.064*s,0,.047,.032,.052,.015);
-let tail=group(body,0,.312,-.695);
+const hipPivot=group(body);
+let tail=group(hipPivot,0,.312,-.695);
+face.rotation.order='ZXY';
 // The crossing overlaps by design. Rotate the entire curl around its root.
 tail.rotation.order='YXZ';
 const tailBounce=spring(21,.48);
@@ -4721,19 +4723,29 @@ function wallow(dt){
  }
  if(rollTime>=0)rollPose(dt)
 }
-// Front and hind legs share the skin, but have separate kick timing.
+// The shoulders turn first. Weight passes across the back before the hips catch up.
+function weightShift(t){
+ const ease=T.MathUtils.smoothstep;
+ return ease(t,.815,1.135)-1.96*ease(t,1.205,1.635)+1.85*ease(t,1.705,2.13)-.89*ease(t,2.15,2.355)
+}
 function rollSkin(t,back,press,tuck){
  const smooth=T.MathUtils.smoothstep;
  const swipe=u=>smooth(u,.82,1.09)-1.93*smooth(u,1.28,1.55)+1.88*smooth(u,1.8,2.06)-.95*smooth(u,2.22,2.43);
  let swing=swipe(t),hind=swipe(t-.087);
  let xyz=skinGeo.attributes.position.array,norm=skinGeo.attributes.normal.array;
- let crook=-.105*swing*back;
- face.rotation.y=crook;
+ let shift=weightShift(t),frontTwist=.52*(weightShift(t+.058)-shift)+.065*shift;
+ let rearTwist=.52*(weightShift(t-.074)-shift)-.045*shift;
+ let crook=.095*swing*back;
+ face.rotation.set(0,crook,frontTwist);
+ hipPivot.rotation.z=rearTwist;
+ body.updateMatrix();
+ const m=body.matrix.elements;
+ let bottom=Infinity;
  let legs=[];
  for(let j=0;j<4;j++){
   let side=j%2?1:-1,front=j>1,beat=swipe(t-(front?0:.087)-.036*side);
   let flick=sin(17*t+side*.75+(front?0:2.15))*back;
-  let a=.55*beat+.115*flick+side*(.092*back-.21*tuck);
+  let a=.37*beat+.12*flick+side*(.092*back-.21*tuck);
   legs.push({c:cos(a),s:sin(a),draw:.077*tuck+back*(.021+.03*flick),kick:.064*flick})
  }
  for(let i=0;i<rest.length;i+=3){
@@ -4748,17 +4760,22 @@ function rollSkin(t,back,press,tuck){
    w+=leg*l.kick;
    let n=nx;nx+=leg*((l.c-1)*nx-l.s*ny);ny+=leg*(l.s*n+(l.c-1)*ny)
   }
-  // Hold the upper back in contact while the softer belly follows the legs.
-  let belly=smooth(-y,.02,.42);
-  u+=.046*belly*back*mix(hind,swing,smooth(z,-.5,.5));
-  if(v>.32&&back>0){
-   let depth=smooth(v,.32,.56)*back;
-   v-=depth*(.037+.018*press);
-   u*=1+.06*depth
-  }
-  xyz[i]=u;xyz[i+1]=v;xyz[i+2]=w;
-  norm[i]=nx;norm[i+1]=ny;norm[i+2]=baseNormals[i+2]*c-baseNormals[i]*s
+  let along=smooth(z,-.57,.49),twist=mix(rearTwist,frontTwist,along);
+  let ct=cos(twist),st=sin(twist);
+  u+=.054*smooth(-y,.02,.42)*back*(mix(hind,swing,along)-shift);
+  let rx=u*ct-v*st,ry=u*st+v*ct;
+  let heightY=m[1]*rx+m[5]*ry+m[9]*w;
+  // Compress the loaded side along the mud normal, not a fixed strip of back.
+  let load=smooth(-heightY,.33,.565)*back;
+  let flatten=load*(.041+.013*press+.009*abs(shift));
+  rx+=m[1]*flatten;ry+=m[5]*flatten;w+=m[9]*flatten;
+  bottom=min(bottom,m[1]*rx+m[5]*ry+m[9]*w);
+  xyz[i]=rx;xyz[i+1]=ry;xyz[i+2]=w;
+  norm[i]=nx*ct-ny*st;norm[i+1]=nx*st+ny*ct;norm[i+2]=baseNormals[i+2]*c-baseNormals[i]*s
  }
+ // Solve the root height from the posed surface so the back never hovers.
+ let contact=smooth(t,.725,.76)-smooth(t,2.34,2.38);
+ body.position.y=mix(body.position.y,-bottom-.017-.01*abs(shift)-.015*press,contact);
  skinGeo.attributes.position.needsUpdate=skinGeo.attributes.normal.needsUpdate=true
 }
 function rollPose(dt){
@@ -4766,14 +4783,17 @@ function rollPose(dt){
  let squat=ease(t,0,.17)-ease(t,.17,.25),rise=ease(t,2.2,2.34)-ease(t,2.34,2.46);
  let up=clamp((t-.23)/.53),out=clamp((t-2.34)/.47);
  let back=ease(t,.32,.715)-ease(t,2.365,2.735);
- let fling=ease(t,.85,1.12)-1.95*ease(t,1.32,1.57)+1.86*ease(t,1.84,2.1)-.91*ease(t,2.2,2.36);
+ let fling=weightShift(t),bank=.52*fling;
  let hit=ease(t,.76,.835)-ease(t,.835,1.02),land=ease(t,2.81,2.89)-ease(t,2.89,3.08);
  let tuck=sin(PI*up)+sin(PI*out);
  let lift=2.56*up*(1-up)+1.92*out*(1-out);
- let squash=.135*squat+.085*hit+.066*rise+.115*land-.047*tuck;
+ let squash=.035*fling*fling+.135*squat+.085*hit+.066*rise+.115*land-.047*tuck;
  body.scale.set(1+squash*.52,1-squash,1+squash*.41);
- body.rotation.set(.12*squat-.14*tuck-.046*back+.065*land,0,PI*back+.092*fling);
- body.position.x=-.115*back+.042*fling-.16*sin(PI*back);
+ body.rotation.set(.12*squat-.14*tuck-.04*back+.065*land+.034*(weightShift(t+.08)-fling),-.07*fling,PI*back+bank);
+ // Roll across the contact patch instead of rotating about the belly.
+ body.position.x=-.115*back-.515*bank-.16*sin(PI*back);
+ body.position.z=.045*back*(weightShift(t-.07)-fling);
+ blob.position.z=body.position.z;
  body.position.y=(.733-.24*up+.24*out)*(1-squash)+lift;
  blob.position.x=body.position.x;soft.opacity=1/(1+2.5*lift);
  rollSkin(t,back,hit,tuck);
@@ -4781,8 +4801,8 @@ function rollPose(dt){
  for(let [at,impulse] of [[.23,4.38],[.76,5.28],[2.34,4.6],[2.81,3.58]]){
   if(prev<at&&t>=at)verticalKick(impulse*(at===.76||at===2.34?-1:1))
  }
- for(let [at,power] of [[.23,.43],[.76,1.09],[1.06,.58],[1.52,.7],[2.03,.65],[2.36,.5],[2.81,.79]]){
-  if(prev<at&&t>=at)splash(new V(body.position.x,0,0).applyQuaternion(player.quaternion).add(player.position),power,at===.76)
+ for(let [at,power] of [[.23,.43],[.76,1.09],[1.12,.58],[1.61,.7],[2.11,.65],[2.36,.5],[2.81,.79]]){
+  if(prev<at&&t>=at)splash(new V(body.position.x,0,body.position.z).applyQuaternion(player.quaternion).add(player.position),power,at===.76)
  }
  if(t>=3.08){rollTime=-1;blob.position.x=body.position.x=0}
 }
