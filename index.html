@@ -4728,6 +4728,21 @@ function weightShift(t){
  const ease=T.MathUtils.smoothstep;
  return ease(t,.815,1.135)-1.96*ease(t,1.205,1.635)+1.85*ease(t,1.705,2.13)-.89*ease(t,2.15,2.355)
 }
+// Angle and angular velocity are continuous across takeoff and contact.
+const rollKeys=[
+ [0,0,0],[.12,.056,1.2],[.23,.37,4.15],[.51,1.84,5.42],[.76,2.96,3.68],
+ [1.135,PI+.52,0],[1.205,PI+.52,0],[1.635,PI-.4992,0],[1.705,PI-.4992,0],
+ [2.13,PI+.4628,0],[2.39,2.92,-4.35],[2.68,1.57,-3.65],
+ [2.95,.79,-2.38],[3.19,.218,-1.66],[3.43,0,0]
+];
+function rollAngle(t){
+ for(let i=1;i<rollKeys.length;i++){
+  let [b,y,v]=rollKeys[i];if(t>b)continue;
+  let [a,x,u]=rollKeys[i-1],d=b-a,f=clamp((t-a)/d);
+  return mix(x,y,f*f*(3-2*f))+d*f*(1-f)*(u*(1-f)-v*f)
+ }
+ return 0
+}
 function rollSkin(t,back,press,tuck){
  const smooth=T.MathUtils.smoothstep;
  const swipe=u=>smooth(u,.82,1.09)-1.93*smooth(u,1.28,1.55)+1.88*smooth(u,1.8,2.06)-.95*smooth(u,2.22,2.43);
@@ -4746,7 +4761,12 @@ function rollSkin(t,back,press,tuck){
   let side=j%2?1:-1,front=j>1,beat=swipe(t-(front?0:.087)-.036*side);
   let flick=sin(17*t+side*.75+(front?0:2.15))*back;
   let a=.37*beat+.12*flick+side*(.092*back-.21*tuck);
-  legs.push({c:cos(a),s:sin(a),draw:.077*tuck+back*(.021+.03*flick),kick:.064*flick})
+  // Fold the lower pair under the flank first, then extend the other pair.
+  let local=t-(side>0?.14:0)-(front?0:.048);
+  let plant=smooth(local,2.54,2.88)-smooth(local,2.9,3.235);
+  let brace=smooth(local,2.62,2.91)-smooth(local,2.98,3.285);
+  a-=plant*(side<0?.30:.34);
+  legs.push({c:cos(a),s:sin(a),draw:.077*tuck+back*(.021+.03*flick)+.13*brace,kick:.064*flick+(front?.053:-.048)*plant})
  }
  for(let i=0;i<rest.length;i+=3){
   let x=rest[i],y=rest[i+1],z=rest[i+2],leg=legWeights[i/3];
@@ -4774,37 +4794,43 @@ function rollSkin(t,back,press,tuck){
   norm[i]=nx*ct-ny*st;norm[i+1]=nx*st+ny*ct;norm[i+2]=baseNormals[i+2]*c-baseNormals[i]*s
  }
  // Solve the root height from the posed surface so the back never hovers.
- let contact=smooth(t,.725,.76)-smooth(t,2.34,2.38);
- body.position.y=mix(body.position.y,-bottom-.017-.01*abs(shift)-.015*press,contact);
+ let immersion=.012+back*(.005+.01*abs(shift)+.015*press);
+ let support=-bottom-immersion;
+ body.position.y=t>.23&&t<.76?max(support,body.position.y):support;
  skinGeo.attributes.position.needsUpdate=skinGeo.attributes.normal.needsUpdate=true
 }
 function rollPose(dt){
- let prev=rollTime,t=rollTime=min(3.08,prev+dt),ease=T.MathUtils.smoothstep;
- let squat=ease(t,0,.17)-ease(t,.17,.25),rise=ease(t,2.2,2.34)-ease(t,2.34,2.46);
- let up=clamp((t-.23)/.53),out=clamp((t-2.34)/.47);
- let back=ease(t,.32,.715)-ease(t,2.365,2.735);
- let fling=weightShift(t),bank=.52*fling;
- let hit=ease(t,.76,.835)-ease(t,.835,1.02),land=ease(t,2.81,2.89)-ease(t,2.89,3.08);
- let tuck=sin(PI*up)+sin(PI*out);
- let lift=2.56*up*(1-up)+1.92*out*(1-out);
- let squash=.035*fling*fling+.135*squat+.085*hit+.066*rise+.115*land-.047*tuck;
+ const end=rollKeys.at(-1)[0];
+ let prev=rollTime,t=rollTime=min(end,prev+dt),ease=T.MathUtils.smoothstep;
+ let angle=rollAngle(t),fling=weightShift(t);
+ let squat=ease(t,0,.14)-ease(t,.14,.257);
+ let hit=ease(t,.76,.835)-ease(t,.835,1.02);
+ let back=ease(t,.46,.74)-ease(t,2.53,2.92);
+ let brace=ease(t,2.66,2.97)-ease(t,3.04,3.36);
+ let up=clamp((t-.23)/.53),tuck=sin(PI*up);
+ let lift=2.14*up*(1-up);
+ let squash=.035*fling*fling+.15*squat+.085*hit+.083*brace-.04*tuck;
  body.scale.set(1+squash*.52,1-squash,1+squash*.41);
- body.rotation.set(.12*squat-.14*tuck-.04*back+.065*land+.034*(weightShift(t+.08)-fling),-.07*fling,PI*back+bank);
- // Roll across the contact patch instead of rotating about the belly.
- body.position.x=-.115*back-.515*bank-.16*sin(PI*back);
+ body.rotation.set(.088*squat-.105*tuck-.04*back+.052*brace+.034*(weightShift(t+.08)-fling),-.07*fling,angle);
+ // A single ballistic arc. Sideways motion carries into the first weight shift.
+ let entry=.47*ease(t,.08,1.135)+.16*ease(t,.09,.76);
+ body.position.x=-entry+.268*(1-fling)*ease(t,1.135,1.205)+.362*ease(t,2.22,3.43);
  body.position.z=.045*back*(weightShift(t-.07)-fling);
- blob.position.z=body.position.z;
- body.position.y=(.733-.24*up+.24*out)*(1-squash)+lift;
- blob.position.x=body.position.x;soft.opacity=1/(1+2.5*lift);
+ body.position.y=mix(.798,.49,up)+lift;
  rollSkin(t,back,hit,tuck);
- rollFlight=up>0&&up<1?(.493-.733+2.56*(1-2*up))/.53:out>0&&out<1?(.24+1.92*(1-2*out))/.47:0;
- for(let [at,impulse] of [[.23,4.38],[.76,5.28],[2.34,4.6],[2.81,3.58]]){
-  if(prev<at&&t>=at)verticalKick(impulse*(at===.76||at===2.34?-1:1))
- }
- for(let [at,power] of [[.23,.43],[.76,1.09],[1.12,.58],[1.61,.7],[2.11,.65],[2.36,.5],[2.81,.79]]){
+ blob.position.x=body.position.x;blob.position.z=body.position.z;
+ soft.opacity=1/(1+2.5*lift);
+ rollFlight=up>0&&up<1?(-.308+2.14*(1-2*up))/.53:0;
+ if(prev<.23&&t>=.23)verticalKick(3.46);
+ if(prev<.76&&t>=.76)verticalKick(-4.62);
+ for(let [at,power] of [[.23,.43],[.76,1.09],[1.12,.58],[1.61,.7],[2.11,.65],[2.66,.44]]){
   if(prev<at&&t>=at)splash(new V(body.position.x,0,body.position.z).applyQuaternion(player.quaternion).add(player.position),power,at===.76)
  }
- if(t>=3.08){rollTime=-1;blob.position.x=body.position.x=0}
+ if(prev<2.88&&t>=2.88){
+  let hoof=new V(body.position.x+.32,0,.48).applyQuaternion(player.quaternion).add(player.position);
+  waveAt(hoof,.43);sprayFan(hoof,heading,.36,6,1.2)
+ }
+ if(t>=end){rollTime=-1;blob.position.x=body.position.x=0}
 }
 // Shared geometry batches for low-poly woodland.
 const trunk=new T.CylinderGeometry(.63,1,1,7),crown=new T.IcosahedronGeometry(1,1);
