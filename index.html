@@ -4321,7 +4321,9 @@ for(let m of [peach,pink,nose]){
 // A single implicit skin. Smooth unions keep the four leg roots continuous.
 function blend(a,b,k){let t=max(k-abs(a-b),0);return min(a,b)-t*t/(4*k)}
 function skin(x,y,z){
+ // Compress only the two ends above the legs. Keep the crown and leg bases fixed.
  let front=max(0,z),u=z+.32*front*front*(y+.14),v=y+.13*front**3+.03*z-.04*min(0,y);
+ u-=.057*T.MathUtils.smoothstep(-z,.64,.99);
  // Ease the upper rump down gradually while retaining the belly and leg roots.
  v+=.037*T.MathUtils.smoothstep(-z,.02,.75)*T.MathUtils.smoothstep(y,-.09,.42);
  let core=(sqrt((x/.577)**2+(v/.554)**2+abs(u/.972)**2.84)-1)*.55;
@@ -4329,10 +4331,11 @@ function skin(x,y,z){
  // on a broad convex pad, with one continuous arc from brow to jaw.
  if(z>.12){
  let lower=T.MathUtils.smoothstep(-y,-.02,.32),t=T.MathUtils.smoothstep(z,.12,.88);
- let pad=.017*Math.exp(-((y+.142)**2/.069+x*x/.119));
+ let inset=.138*T.MathUtils.smoothstep(z,.565,1.01);
+ let pad=.012*Math.exp(-((y+.142)**2/.069+x*x/.119));
  let cheeks=.033*Math.exp(-((y+.175)**2/.047+((x*x-.084)**2)/.009));
  let cap=(sqrt((x/(.577-.043*t+.022*lower*t+cheeks*t))**2+((y+.047*t)/(.554-.013*t))**2+
-     max(0,(z-.499-pad+.082*(y+.12))/.553)**2.16)-1)*.54;
+     max(0,(z+inset-.499-pad+.082*(y+.12))/.553)**2.16)-1)*.54;
  core=mix(core,cap,T.MathUtils.smoothstep(z,.12,.424))
  }
  if(y>-.07)return core;
@@ -4384,8 +4387,8 @@ for(let i=0;i<rest.length;i+=3){
  legWeights[i/3]=T.MathUtils.smoothstep(-y,.365,.728)*
    (1-T.MathUtils.smoothstep(radius,.113,.273))*T.MathUtils.smoothstep(x,.071,.166);
  let shade=.18*Math.exp(-((x-.348)**2+(y-.333)**2+(z-.64)**2)/.026)
- +.21*Math.exp(-((x-.215)**2+y*y+(z-1.012)**2)/.0045)
- +.18*Math.exp(-(x*x*.55+(y+.175)**2+(z-1.054)**2)/.024)
+ +.21*Math.exp(-((x-.215)**2+y*y+(z-.892)**2)/.0045)
+ +.18*Math.exp(-(x*x*.55+(y+.175)**2+(z-.94)**2)/.024)
  +.16*T.MathUtils.smoothstep(-y,.3,.52)*(1-T.MathUtils.smoothstep(-y,.52,.71));
  let blush=.075*Math.exp(-((x-.30)**2/.019+(y+.154)**2/.013+(z-.927)**2/.032));
  tint.push(1-shade*.54,1-shade-blush,1-shade*.8-blush*.48)
@@ -4416,7 +4419,7 @@ let snout=sculpt((x,y,z)=>{
 },[86,58,40],.005,[-.213,-.143,-.097]);
 mesh(muzzle,snout,nose);
 for(let s of [-1,1])ball(muzzle,ink,.064*s,0,.047,.032,.052,.015);
-let tail=group(body,0,.312,-.712);
+let tail=group(body,0,.312,-.695);
 tube(tail,peach,[[0,0,0],[.01,.089,-.098],[.078,.14,-.183],[.093,.085,-.248],[.035,-.002,-.278],[-.045,-.039,-.216],[-.06,.019,-.155],[-.028,.121,-.15],[.028,.193,-.211]],.032);
 let mouth=group(face,0,-.31,faceZ(0,-.31)+.091);
 let bend=0,turnRate=0;
