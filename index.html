@@ -4395,6 +4395,14 @@ function mudPoint(a,r,y){
  return new V(mudX+3.65*cos(a)*r*mudEdge(a),y,mudZ+3.15*sin(a)*r*mudEdge(a))
 }
 function pond(x,z){return hypot((x-4.21)/2.58,(z+5.8)/2.07)}
+function trailX(z){return 1.5+1.5*cos((z+28)*PI/17.4)+1.28*sin((z+10.6)*.361)}
+function trailWear(x,z){
+ if(z> -9.2||z< -31.6||abs(x)>11)return 0;
+ let g=T.MathUtils.smoothstep(-z,9.2,11)*(1-T.MathUtils.smoothstep(-z,28,31.6));
+ let lane=abs(x-trailX(z)),base=hypot(x+5.75,z+13.3);
+ let side=hypot(max(0,x+.4,-5.75-x),z+12.1-.23*x);
+ return g*max(1-T.MathUtils.smoothstep(lane,.52,1.91+.26*sin(2*z)),1-T.MathUtils.smoothstep(base,1.96,3.6),.85*(1-T.MathUtils.smoothstep(side,.48,1.58)))
+}
 function height(x,z){
  let basin=hypot((x-mudX)/3.65,(z-mudZ)/3.15);
  if(basin<1.13)return mudY-.325*(1-T.MathUtils.smoothstep(mudRadius(x,z),.46,1.01));
@@ -4402,6 +4410,10 @@ function height(x,z){
  let hill=(.24+.76*u*u*(3-2*u))*(2.25*sin(x*.089)*cos(z*.101)+1.65*sin(z*.145+x*.039)+1.22*sin(x*.164+z*.06)+.34*sin(z*.34-x*.17)) + max(0,edge-135)**2*.022;
  let ground=mix(0,mix(mudY,hill,T.MathUtils.smoothstep(basin,1.34,2.06)),T.MathUtils.smoothstep(pond(x,z),1.35,1.78));
  ground-=.253*(1-T.MathUtils.smoothstep(pond(x,z),.45,.955));
+ if(z< -11.7&&z> -44.3){
+  let radius=hypot((x-3)*1.13,z+28);
+  ground=mix(ground,7.45+.19*cos(.33*x),1-T.MathUtils.smoothstep(radius,2.55,16.28))
+ }
  return mix(-.48,ground,T.MathUtils.smoothstep(hypot(x+4.72,z-.45),2.19,3.42))
 }
 function pigGround(x,z,size){
@@ -4620,7 +4632,7 @@ let land=new T.PlaneGeometry(358,358,360,360);land.rotateX(-PI/2);
 let pos=land.attributes.position,colors=[];
 for(let i=0;i<pos.count;i++){
  let x=pos.getX(i),z=pos.getZ(i);pos.setY(i,height(x,z));
- colors.push(...green.clone().lerp(lime,clamp(meadow(x,z)+range(-.075,.075))).toArray())
+ colors.push(...green.clone().lerp(lime,clamp(meadow(x,z)+range(-.075,.075))).lerp(color(0xe6ce81),.73*trailWear(x,z)).toArray())
 }
 land.setAttribute('color',new T.Float32BufferAttribute(colors,3));land.computeVertexNormals();
 mesh(scene,land,new T.MeshLambertMaterial({vertexColors:true})).castShadow=false;
@@ -4839,6 +4851,7 @@ function mudSteps(actor,root,speed,dt,scale){
 }
 function inMud(){return !airborne&&!onRock&&mudRadius(player.position.x,player.position.z)<.86}
 function roll(){
+ if(hiding)return;
  if(!inMud()||rollTime>=0||pulling||chargeStart!==null)return;
  if(!active)ready();
  rollTime=0;down=false;chew=0;turnRate=0
@@ -5086,7 +5099,7 @@ const groves=[];
 }
 for(let i=0;i<520;i++){
  let x=range(-148,148),z=range(-148,148),r=range(.26,1.37);
- if((abs(x)<10&&z>-12&&z<8)||hypot(x,z)<8||mudRadius(x,z)<1.55||orchards.some(t=>hypot(x-t.x,z-t.z)<r+2.6))continue;
+ if(trailWear(x,z)>.08||hypot(x-3,z+28)<4.5||(abs(x)<10&&z>-12&&z<8)||hypot(x,z)<8||mudRadius(x,z)<1.55||orchards.some(t=>hypot(x-t.x,z-t.z)<r+2.6))continue;
  add(crown,pick([0x94968a,0xaaa79c,0x878e8a]),x,height(x,z)-.1,z,r,r*.78,r*.86,range(-.45,.45));
  obstacles.push({x,z,r:r*.86,h:r*.85,rockTop:height(x,z)+r*.78-.1})
 }
@@ -5094,8 +5107,18 @@ for(let i=0;i<510;i++){
  let x=range(-65,65),z=range(-65,65),c=pick([0xfff2cb,0xffc13d,0xffffff,0xf1a8cd,0xbc96ed]);
  for(let j=0;j<10;j++){
  let u=x+range(-1.3,1.3),v=z+range(-1,1),y=height(u,v),h=range(.21,.39);
- if(mudRadius(u,v)<1.12||pond(u,v)<1.06)continue;
+ if(trailWear(u,v)>.21||mudRadius(u,v)<1.12||pond(u,v)<1.06)continue;
  add(trunk,0x669533,u,y+h/2,v,.014,h,.014);add(pebble,c,u,y+h,v,.082,.049,.082,.3)
+ }
+}
+for(let i=0;i<21;i++){
+ let z=-12.65-.77*i,x=trailX(z)+(i%2?1:-1)*(1.77+.39*sin(i*1.7));
+ if(hypot(x+5.75,z+13.3)<3.25)continue;
+ if(i%4===0)farmPart(pebble,0xbcb89b,x,height(x,z),z,.24,.135,.176,i);
+ else for(let j=0;j<3;j++){
+  let u=x+.21*sin(j*3+i),v=z+.31*cos(j*4+i),y=height(u,v),h=.22+.08*cos(j+i);
+  farmPart(trunk,0x689547,u,y+h*.5,v,.016,h,.016);
+  farmPart(pebble,[0xffe079,0xffeee9,0xff94a8][i%3],u,y+h,v,.094,.058,.092,i)
  }
 }
 // Four open lanes through the paddock. Keep these placements off the meadow RNG.
@@ -5136,15 +5159,31 @@ for(let k of [-1,1]){
  farmPart(farmBox,0x874b28,x,y+.36,z,3.4,.19,.78);
  for(let i=-3;i<=3;i++)obstacles.push({x:x+i*.5,z,r:.46,h:.74,trough:true})
 }
+const haystacks=[];
+const strawBundle=new T.IcosahedronGeometry(1,2);
 function hay(x,z,a,r){
- let y=height(x,z)+r*.34;
- farmPart(crown,0xe6a239,x,y,z,r,r*.83,r*.85,a);
- farmPart(crown,0xffcb55,x,y+.48*r,z,.81*r,.74*r,.73*r,a+.7);
- for(let i=0;i<26;i++){
-  let b=i*2.4;
-  farmPart(farmBox,i%3?0xffda6b:0xcf8525,x+.66*r*sin(b),y+r*.43,z+.59*r*cos(b),.065,1.31*r,.068,b,0,-.52)
+ let start=batches.get(farmBox).length;
+ let y=height(x,z);
+ for(let j=0;j<3;j++){
+  let w=1-.19*j,offset=.11*j,angle=a+j*1.98;
+  farmPart(strawBundle,[0xdca04c,0xf2bd61,0xffda85][j],x+r*offset*cos(angle),y+(.24+j*.398)*r,z+r*offset*sin(angle),w*r,.515*r,w*r*.87,angle,.075*cos(j*2))
  }
- postObstacle(x,z,.91*r,r*1.6)
+ // Short bundles follow the rounded shoulders, with loose straw at the foot.
+ for(let i=0;i<24;i++){
+  let b=i*2.4,j=i%3,edge=r*(.92-.185*j);
+  for(let k=0;k<3;k++){
+   let u=b+.056*k,v=.42+.12*sin(i*7+k),w=.125+.049*cos(i+k);
+   farmPart(farmBox,[0xffdc83,0xf3bd61,0xffe1a0][k],x+edge*sin(u),y+r*(.22+.397*j+.04*cos(k+i)),z+edge*cos(u),.03*r,(v+.08*k)*r,.033*r,u+.28*sin(i),w,-.44)
+  }
+ }
+ for(let i=0;i<14;i++){
+  let b=i*2.4,d=r*(1+.34*abs(cos(i*4))),u=x+sin(b)*d,v=z+cos(b)*d;
+  farmPart(farmBox,0xffce71,u,height(u,v)+.055,v,.042,.038,r*(.18+.18*abs(cos(3*i))),b+.74)
+ }
+ postObstacle(x,z,.91*r,r*1.6);
+ let parts=[...batches.get(strawBundle).slice(-3),...batches.get(farmBox).slice(start)];
+ for(let part of parts)part.dynamic=true;
+ haystacks.push({x,z,r,parts,block:obstacles.at(-1)})
 }
 hay(-6.87,3.5,.3,1.01);hay(-5.72,3.25,1,.67);hay(6.9,-8.7,.73,1.05);hay(5.63,-8.98,.1,.72);
 // Three serving places. Reserve real objects only, never copy an item from the trough.
@@ -5158,6 +5197,58 @@ mesh(chime,new T.CylinderGeometry(.13,.269,.4,10),0xffbd40,0,-.32,0);
 mesh(chime,new T.CylinderGeometry(.28,.32,.095,10),0xffd55c,0,-.545,0);
 ball(chime,0x844522,0,-.624,0,.092);
 ball(chime,0xe1872a,0,-.086,0,.082,.118,.082);
+// The player anchor stays on the clear entry spot. Only the visible rig travels
+// into the pile, so the exact same collision-free route is available in reverse.
+let hiding=null;
+function nearbyHay(){
+ if(hiding)return hiding.pile;
+ if(held||airborne||onRock||rollTime>=0||pulling||preview)return null;
+ let best=null,dist=Infinity,p=player.position;
+ for(let pile of haystacks){
+  let dx=pile.x-p.x,dz=pile.z-p.z,d=hypot(dx,dz);
+  if(d>pile.r+1.29||d>=dist)continue;
+  if(obstacles.some(a=>{
+   if(a===pile.block)return false;
+   let x=a.x-p.x,z=a.z-p.z,t=clamp((x*dx+z*dz)/(d*d||1),0,1);
+   return (x-dx*t)**2+(z-dz*t)**2<(a.r+.25)**2
+  }))continue;
+  best=pile;dist=d
+ }
+ return best
+}
+function useHay(pile){
+ if(hiding){hiding.out=true;return}
+ let p=player.position,dx=pile.x-p.x,dz=pile.z-p.z;
+ let delta=Math.atan2(dx,dz)-heading;
+ hiding={pile,t:0,out:false,angle:heading,delta:Math.atan2(sin(delta),cos(delta)),dist:hypot(dx,dz)};
+ stride=turnRate=bend=0;down=false;pendingPreviews.length=0;
+ sound(1080,0,.35,true,.052)
+}
+function hidePose(dt){
+ let h=hiding,{pile}=h;
+ h.t=clamp(h.t+(h.out?-1:1)*dt/.78);
+ let f=T.MathUtils.smoothstep(h.t,.17,.97),curl=sin(PI*f);
+ heading=player.rotation.y=h.angle+h.delta*T.MathUtils.smoothstep(h.t,0,.38);
+ let p=player.position;
+ body.position.set(0,mix(.732,height(pile.x,pile.z)-p.y+pile.r*.54,f)-.115*curl,h.dist*f);
+ body.rotation.set(.34*pulse(h.t,.08,.35,.72,.98),0,.042*sin(26*h.t)*curl);
+ body.scale.setScalar(1-(1-.72*pile.r)*f);
+ phase+=dt*15;stride=.51*curl;poseSkin(sin(phase));
+ tail.rotation.x=.19*sin(elapsed*5);
+ let wave=.078*sin(h.t*34)*curl;
+ for(let part of pile.parts)shiftPart(part,wave,0);
+ soft.opacity=1-f;travelVelocity.setScalar(0);goldenWake.update(p,false,dt);
+ if(h.t===1&&!h.out&&!h.hidden){
+  h.hidden=true;body.visible=false;
+  h.curl=tail.clone();player.add(h.curl);
+  h.curl.position.set(0,height(pile.x,pile.z)-p.y+.89*pile.r,h.dist-.76*pile.r)
+ }
+ if(h.curl)h.curl.rotation.x=.18*sin(elapsed*5);
+ if(h.out&&h.hidden){
+  player.remove(h.curl);h.curl=null;h.hidden=false;body.visible=true;sound(840,0,.32,true,.051)
+ }
+ if(h.out&&h.t===0){hiding=null;body.position.z=0;body.scale.setScalar(1);stride=0}
+}
 function nearBell(){
  let p=player.position;
  return !held&&!pulling&&!airborne&&rollTime<0&&p.distanceToSquared(bell.position)<2.05**2
@@ -5191,6 +5282,7 @@ function ringDinner(){
   let p=pig.root.position;
   return abs(p.x)<8.8&&p.z>-10.6&&p.z<6.8&&!pig.snack&&!pig.target
  }).sort((a,b)=>a.root.position.distanceToSquared(bell.position)-b.root.position.distanceToSquared(bell.position));
+ let empty=!trough.slots.some(Boolean);
  let items=trough.slots.filter(Boolean).sort((a,b)=>a.slot-b.slot);
  let waiting=[[1.32,2.86],[3.82,.34],[6.25,-.48],[1.74,.75],[-.62,3.2],[4.14,-1.96],[7.14,-2.4],[1.26,-1.55],[-.61,.36],[5,-3.7],[2,-3.7]];
  let seats=[7.31,5.74,4.13],taken=[];
@@ -5209,7 +5301,7 @@ function ringDinner(){
    let [x,z]=waiting.shift();spot=new V(x,0,z)
   }
   pig.invited=elapsed;
-  pig.visit={spot,plate,until:elapsed+(plate?18:10),pause:0};pig.depart=0
+  pig.visit={spot,plate,empty,delay:.4+.28*Math.random(),until:elapsed+(plate?18:10),pause:0};pig.depart=0
  }
 }
 // Find a short lane around diners and the caller. Only rebuild a blocked route.
@@ -5254,13 +5346,15 @@ function tableStep(pig,dt){
    leaveTable(pig);return
   }
  }
- if(d>(v.plate?.77:.8)){
+ if(v.empty&&v.until-elapsed<2.15&&v.pause===0)v.pause=.01;
+ if(!(v.empty&&v.pause)&&d>(v.plate?.77:.8)){
   v.pause=0;
   if(v.plate&&(!v.route||elapsed>v.routeAt))dinnerLane(pig);
   while(v.route?.length&&hypot(v.route.at(-1).x-p.x,v.route.at(-1).z-p.z)<.27)v.route.pop();
   return
  }
  v.pause+=dt;
+ if(v.empty){if(v.pause>v.delay+1.61)leaveTable(pig);return}
  if(!v.plate){
   let extra=trough.slots.find(o=>o&&!herd.some(q=>q.visit?.plate===o||
    (q.dining&&abs(q.root.position.x-o.g.position.x)<1.45)));
@@ -5390,7 +5484,8 @@ function grassAround(x,z){
  n=(Math.imul(n,1664525)+1013904223)>>>0;let u=i+(n&1023)/1024,v=j+(n>>>10&1023)/1024,f=(n>>>20)/4096;
  if(pond(u,v)<1.03)continue;
  if(abs(u-mudX)<5&&abs(v-mudZ)<5&&mudRadius(u,v)<1.09)continue;
- let h=(.093+.28*f)*(.85+.23*sin(u+v));dummy.position.set(u,height(u,v)-.022,v);dummy.rotation.set(0,f*104,0);dummy.scale.set(.035+.028*f,h,h);dummy.updateMatrix();
+ let wear=trailWear(u,v);if(f<wear*.62)continue;
+ let h=(.093+.28*f)*(.85+.23*sin(u+v))*(1-.84*wear);dummy.position.set(u,height(u,v)-.022,v);dummy.rotation.set(0,f*104,0);dummy.scale.set(.035+.028*f,h,h);dummy.updateMatrix();
  grass.setMatrixAt(k,dummy.matrix);grass.setColorAt(k++,green.clone().lerp(lime,clamp(meadow(u,v)+f*.45-.17)).multiplyScalar(.78+f*.31))
  }}
  grass.count=k;grass.instanceMatrix.needsUpdate=grass.instanceColor.needsUpdate=true
@@ -5508,7 +5603,7 @@ const initialFoodBudget=1067;
 function scatterWild(kind,near=false,outside=false){
  for(let i=0;i<240;i++){
   let a=range(0,tau),r=range(12,26),x=near?r*cos(a):range(-145,145),z=near?r*sin(a):range(-145,145);
-  if(!near&&hypot(x,z)<26||pond(x,z)<1.2||mudRadius(x,z)<1.15)continue;
+  if(trailWear(x,z)>.1||!near&&hypot(x,z)<26||pond(x,z)<1.2||mudRadius(x,z)<1.15)continue;
   let p=new V(x,height(x,z),z);
   if(outside&&(p.distanceTo(player.position)<28||frustum.containsPoint(p)))continue;
   let pad=kind==='melon'?2.25:.64;
@@ -6182,7 +6277,7 @@ function select(){
  if(o.state==='loose'&&o.justPulled>elapsed&&d<4.84)cost-=3;
  if(cost<score){score=cost;best=o}
  }
- if(nearBell())best=null;
+ if(nearBell()||nearbyHay())best=null;
  if(pulling)best=pulling;
  if(best!==focus){outline(focus,false);outline(best,true);focus=best}
 }
@@ -6274,6 +6369,7 @@ function finishThrow(){
  if(chargeStart!==null){let power=throwPower();chargeStart=null;drop(power)}
 }
 function interact(){
+ let hay=nearbyHay();if(hay){useHay(hay);return}
  if(nearBell()){if(!active||navigator.userActivation?.isActive)ready();ringDinner();return}
  if(!focus||held||airborne||rollTime>=0)return;
  if(!active)ready();
@@ -6329,19 +6425,19 @@ window.addEventListener('blur',reset);
 function hud(){
  if(focus?.lines)for(let line of focus.lines)line.visible=!$('hud').hidden;
  let charging=chargeStart!==null;
- let ringing=nearBell();
- let a=ringing||charging||focus||(held&&down),frac=charging?throwPower():pulling?pull:held&&down?chew/biteTime:0;
+ let stack=nearbyHay(),ringing=!stack&&nearBell();
+ let a=stack||ringing||charging||focus||(held&&down),frac=charging?throwPower():pulling?pull:held&&down?chew/biteTime:0;
  $('dot').style.display=a||rollTime>=0?'none':'';$('hoof').style.display=a?'':'none';
  $('progress').style.display=frac?'':'none';$('progress').setAttribute('stroke-dasharray',frac?frac*100+' 101':'0 101');
- let anchor=ringing?bell.position.clone().add(new V(0,2,0)):focus?focus.g.position.clone().add(new V(0,focus.state==='rooted'?1.02:.65,0)):held&&down?mouth.getWorldPosition(new V()).add(new V(0,.45,0)):null;
+ let anchor=stack?new V(stack.x,height(stack.x,stack.z)+1.7*stack.r,stack.z):ringing?bell.position.clone().add(new V(0,2,0)):focus?focus.g.position.clone().add(new V(0,focus.state==='rooted'?1.02:.65,0)):held&&down?mouth.getWorldPosition(new V()).add(new V(0,.45,0)):null;
  let cx=50,cy=charging?max(22,8500/innerHeight):50;
  if(anchor){
  anchor.project(camera);cx=clamp(50+anchor.x*50,10,90);cy=clamp(50-anchor.y*50,Math.max(14,6500/innerHeight),78);
  if(abs(cx-50)<18&&cy>23&&cy<73)cy=20
  }
  if(touch){
-   $('use').hidden=!held&&!focus&&!ringing;$('toss').hidden=!held;
-   let verb=ringing?'敲铃':held?'啃食':focus?.state==='loose'?'叼起':'拔出';
+   $('use').hidden=!held&&!focus&&!ringing&&!stack;$('toss').hidden=!held;
+   let verb=stack?(hiding?'钻出':'钻入'):ringing?'敲铃':held?'啃食':focus?.state==='loose'?'叼起':'拔出';
    if($('verb').textContent!==verb)$('verb').textContent=verb;
    if(focus&&innerHeight>innerWidth){cx=clamp(cx,17,83);cy=clamp(cy,24,58)}
    else if(a){cx=50;cy=max(22,(!active||hint>0?124:85)*100/innerHeight)}
@@ -6353,6 +6449,7 @@ function hud(){
  if(touch)label=charging?(frac===1?'已蓄满，松手丢出':'蓄力中，松手丢出'):focus?(focus.state==='rooted'?'长按拔出':'点击叼起'):'';
  if(focus?.food&&focus.state==='rooted')label=(touch?'长按拔出':'长按 <kbd>E</kbd> 拔出')+focus.food.name;
  else if(focus?.food)label=(touch?'点击叼起':'<kbd>E</kbd> 叼起')+focus.food.name;
+ if(stack)label=(touch?'点击':'<kbd>E</kbd> ')+(hiding?'钻出草堆':'钻进草堆');
  if(ringing)label=(touch?'点击':'<kbd>E</kbd> ')+'敲铃开饭 · '+trough.slots.filter(Boolean).length+'/5';
  if($('action').innerHTML!==label)$('action').innerHTML=label;
  let tip=!charging&&hint>0&&$('guide').style.opacity!=='1'?'长按 <kbd>左键</kbd> 啃食　轻按 <kbd>Q</kbd> 丢出，长按蓄力':'';
@@ -6367,6 +6464,7 @@ let bracePull=0,dipPull=0;
 let airborne=false,verticalSpeed=0,airPose=0,groundGap=0,onRock=false;
 const landing=spring(25,.57);
 function jump(){
+ if(hiding){hiding.out=true;return}
  if(airborne||bed.load||pulling||rollTime>=0)return;
  airborne=true;verticalSpeed=5.9;
  verticalKick(verticalSpeed);
@@ -6442,6 +6540,7 @@ function move(dt){
  airPose=mix(airPose,airborne?1:0,1-Math.exp(-18*dt));
  let squash=landing.step(0,dt,.09);
  let travelled=hypot(p.x-previousPosition.x,p.z-previousPosition.z);
+ goldenWake.update(p,moving&&elapsed<boostUntil&&speed>6.8&&travelled>dt*3.5,dt);
  let effort=moving?clamp(travelled/(max(dt,.001)*1.75)):0;
  stride=mix(stride,airborne?0:max(effort,clamp(abs(turnRate)*.19)),min(1,dt*18));
  if(!airborne)phase+=max(moving?travelled*(speed>4?3:5)/max(.48,effort):0,abs(travel)*1.55);
@@ -6689,7 +6788,9 @@ function walkHerd(dt){
   if(!staying&&pig.wait<=0&&hypot(goal.x-p.x,goal.z-p.z)<.12)wander(pig);
   let dest=returning?yard:visit?(visit.route?.at(-1)||visit.spot):seeking?seeking.g.position:following?player.position:goal;
   let dx=dest.x-p.x,dz=dest.z-p.z,d=hypot(dx,dz);
-  let aim=visit&&visit.pause?Math.atan2((visit.plate?.g.position.x??trough.x)-p.x,trough.z-p.z):visit?.route?.length?Math.atan2(dx,dz):returning||visit||following?pursuitAngle(pig,dx,dz,d):!seeking&&pig.watching?Math.atan2(toX,toZ):Math.atan2(dx,dz);
+  let puzzled=visit?.empty&&visit.pause>visit.delay;
+  let wonder=puzzled?pulse(visit.pause-visit.delay,0,.22,1.24,1.59):0;
+  let aim=puzzled?Math.atan2(toX,toZ):visit&&visit.pause?Math.atan2((visit.plate?.g.position.x??trough.x)-p.x,trough.z-p.z):visit?.route?.length?Math.atan2(dx,dz):returning||visit||following?pursuitAngle(pig,dx,dz,d):!seeking&&pig.watching?Math.atan2(toX,toZ):Math.atan2(dx,dz);
   let gap=Math.atan2(sin(aim-root.rotation.y),cos(aim-root.rotation.y));
   if(!returning&&!visit&&!following&&!seeking&&!pig.watching&&(pig.wait>0||pig.snack))gap=0;
   let turn=clamp(gap*(1-Math.exp(-dt*(pig.watching?4.8:7))),-3.2*dt,3.2*dt);
@@ -6756,14 +6857,26 @@ function walkHerd(dt){
   torso.position.y=(pig.plump?.81:.732)+.009*bob+w*(.033-.039*cos(2*t))+gallop*(.04-.045*cos(2*t));
   torso.rotation.set(-Math.atan(slope)+(.026+.052*gallop)*bob,0,.04*w*bob);
   if(hesitating)head.rotation.z=.14*sin(PI*pig.seekTime/HESITATE_SECONDS);
-  else head.rotation.z=0;
+  else head.rotation.z=.185*(root.id%2?1:-1)*wonder;
   let lookPitch=-Math.atan2(player.position.y+.76-p.y-.73*root.scale.y,rangeToPlayer);
   pig.tilt=mix(pig.tilt||0,pig.watching?clamp(lookPitch+Math.atan(slope),-.15,.15):0,1-Math.exp(-7*dt));
-  let dip=visit?.pause ? .15 : seeking?clamp(pig.lower/.19):pig.snack?clamp(1-pig.snackAge/.28):0;
+  let dip=puzzled?0:visit?.pause ? .15 : seeking?clamp(pig.lower/.19):pig.snack?clamp(1-pig.snackAge/.28):0;
   torso.rotation.x+=pig.tilt*(1-dip)+.28*dip-.085*pig.chomp;
   pig.curl.rotation.x=.066+(.04+.2*w+.11*gallop)*sin(t-.52);
   for(let ear of pig.ears)ear.rotation.x=-.052+w*(.14+.085*gallop)*sin(2*t-.4);
-  for(let eye of pig.eyes)eye.scale.y=pig.chomp>.65?.12:clamp(abs(pig.blink+.06)*18,.09,1);
+  for(let i=0;i<2;i++){
+   let eye=pig.eyes[i];
+   if(wonder>.02&&!eye.coil){
+    eye.coil=features[i].spiral.clone();eye.add(eye.coil)
+   }
+   let visible=wonder>.3;
+   if(eye.coil){
+    eye.coil.visible=visible;
+    eye.coil.rotation.z=(i?1:-1)*.64*sin(5*elapsed)
+   }
+   eye.children[0].visible=!visible;
+   eye.scale.y=visible?1:pig.chomp>.65?.12:clamp(abs(pig.blink+.06)*18,.09,1)
+  }
   let footSwing=footArc(bob)*(pig.plump?.52:1)*w*(1+.21*gallop);
   let pos=geo.attributes.position,norm=geo.attributes.normal,base=pig.source.attributes.normal.array;
   let pigRest=pig.bind,pigWeights=pig.weights;
@@ -6901,7 +7014,45 @@ function drawBurst(t,power){
  rayPositions.needsUpdate=true
 }
 
-const boostRule={kinds:3,window:60,duration:10,factor:1.35};
+// Short pairs of golden trails stored in a fixed strip, faded by age.
+const goldenWake=(()=>{
+ let count=24,life=.255,head=0,carry=0,total=0;
+ let points=Array.from({length:count},()=>({time:-10,x:0,y:0,z:0,a:0}));
+ let geo=new T.BufferGeometry(),pos=new T.BufferAttribute(new Float32Array((count-1)*12*3),3);
+ let alpha=new T.BufferAttribute(new Float32Array((count-1)*12),1);
+ geo.setAttribute('position',pos);geo.setAttribute('fade',alpha);
+ let mat=new T.ShaderMaterial({transparent:true,depthWrite:false,side:T.DoubleSide,
+  vertexShader:'attribute float fade;varying float f;void main(){f=fade;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
+  fragmentShader:'varying float f;void main(){gl_FragColor=vec4(1.,.79,.225,f);}'});
+ let strip=mesh(scene,geo,mat);strip.frustumCulled=strip.castShadow=strip.receiveShadow=false;
+ function update(p,active,dt){
+  if(active){
+   carry+=dt;
+   if(carry>=.011){
+    carry=0;let q=points[head];head=(head+1)%count;total++;
+    q.time=elapsed;q.x=p.x-.49*sin(heading);q.z=p.z-.49*cos(heading);q.y=p.y+.43;q.a=heading
+   }
+  }
+  let n=0;
+  function put(q,side,edge){
+   let k=clamp(1-(elapsed-q.time)/life);
+   pos.setXYZ(n,q.x+side*.53*cos(q.a),q.y+.13*(1-k)+edge*.102*k,q.z-side*.53*sin(q.a));alpha.setX(n++,k*k*.83)
+  }
+  for(let i=1;i<count;i++){
+   let a=points[(head+count-i)%count],b=points[(head+count-i-1)%count];
+   if(elapsed-b.time>life)break;
+   if(a.time-b.time>.069||hypot(a.x-b.x,a.z-b.z)>.9)continue;
+   for(let side of [-1,1]){
+    put(a,side,1);put(a,side,-1);put(b,side,1);
+    put(b,side,1);put(a,side,-1);put(b,side,-1)
+   }
+  }
+  strip.visible=n>0;geo.setDrawRange(0,n);
+  if(n)pos.needsUpdate=alpha.needsUpdate=true
+ }
+ return {update,strip,get total(){return total}}
+})();
+const boostRule={kinds:3,window:60,duration:10,factor:1.45};
 const meals=new Map(),boostButton=$('power');
 let boostUntil=0;
 const sparkles=group(player);
@@ -6934,6 +7085,7 @@ function boostStatus(){
 const pendingPreviews=[];
 let preview=null;
 previewButtons.forEach((button,index)=>button.onclick=()=>{
+ if(hiding)return;
  $('moods').hidden=true;
  if(index===2){
   if(!boostReady()||preview||pendingPreviews.length||rollTime>=0){button.blur();return}
@@ -7022,7 +7174,8 @@ function emote(expression){
 }
 function update(dt){
  elapsed+=dt;hint-=dt;kick=max(0,kick-dt*3);bite=max(0,bite-dt*3.6);
- move(dt);view(dt);emote(playPreview(dt));swayTrees(dt);
+ if(hiding){previousPosition.copy(player.position);hidePose(dt)}else move(dt);
+ view(dt);emote(playPreview(dt));swayTrees(dt);
  if(!airborne&&!pulling)nudge(player.position,player.position.x-previousPosition.x,player.position.z-previousPosition.z,1,dt);
  walkHerd(dt);tracks.fade(dt);
  let bellTime=elapsed-trough.ringAt;
