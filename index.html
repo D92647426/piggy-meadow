@@ -1,10 +1,10 @@
 <!doctype html>
 <html lang="zh-CN">
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>猪猪的草坡 · Piggy Meadow</title>
 <style>
-*{box-sizing:border-box}body{margin:0;overflow:hidden;background:#9cdcff;color:white;font:600 15px/1.6 "Microsoft YaHei",sans-serif;user-select:none}canvas{display:block}
+*{box-sizing:border-box}body{margin:0;overflow:hidden;background:#9cdcff;color:white;font:600 15px/1.6 "Microsoft YaHei",sans-serif;user-select:none}canvas{display:block;position:fixed;inset:0}
 #hud{position:fixed;inset:0;pointer-events:none;text-shadow:0 1px 4px #202f3a88}
 #guide,#action,#tip{position:absolute;left:50%;transform:translateX(-50%);white-space:nowrap}
 #guide{bottom:5%;padding:10px 21px;border-radius:30px;background:#193630bc;backdrop-filter:blur(10px);letter-spacing:1px;transition:opacity .5s;font-size:clamp(11px,1.3vw,15px)}
@@ -12,8 +12,37 @@ kbd{background:#fffdf1;color:#35493a;text-shadow:none;border-radius:6px;padding:
 #aim{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);width:46px;height:46px;filter:drop-shadow(0 1px 3px #253e4e88)}
 #action{top:calc(50% + 30px);background:#192b2b91;border-radius:18px;padding:4px 11px}
 #action:empty{display:none}#tip{bottom:12%}
+
+body{touch-action:none;overscroll-behavior:none;-webkit-user-select:none;-webkit-touch-callout:none}
+#pad{display:none}
+.touch #pad{display:block;position:fixed;inset:max(8px,env(safe-area-inset-top)) max(20px,env(safe-area-inset-right)) max(24px,env(safe-area-inset-bottom)) max(20px,env(safe-area-inset-left));pointer-events:none;--unit:clamp(56px,17vmin,72px)}
+#pad button,#stick{position:absolute;bottom:0;pointer-events:auto;touch-action:none;display:flex;align-items:center;justify-content:center;flex-direction:column;color:#fffef1;border-radius:50%;border:2px solid #fffde6b3;background:#163c33a1;box-shadow:0 3px 10px #1a3e342e,inset 0 1px 6px #ffffea21;-webkit-tap-highlight-color:transparent}
+#pad button{width:var(--unit);height:var(--unit);padding:0;font:bold 13px/1.35 system-ui;gap:2px}
+#pad button[hidden]{display:none}
+#pad button.pressed,#pad #dash[aria-pressed=true]{color:#294a32;background:#fff3bc;border-color:white}
+#pad button.pressed{transform:scale(.95)}
+#pad svg{width:39%;fill:none;stroke:currentColor;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}
+#hop,#toss{right:0}
+#pad #use{right:calc(var(--unit) + 13px);background-color:#943e20c9}
+#pad #use.pressed{background:#ffdbad}
+#pad #toss{bottom:calc(var(--unit) + 12px)}
+#stick{left:0;width:calc(1.9 * var(--unit));aspect-ratio:1;background:#153d3345}
+#nub{width:44%;aspect-ratio:1;border-radius:50%;background:#fffde4df;border:2px solid white;box-shadow:0 2px 8px #1530274d}
+#pad #dash{left:calc(.45 * var(--unit));bottom:calc(1.9 * var(--unit) + 10px)}
+.touch #guide,.touch #tip{top:max(10px,env(safe-area-inset-top));bottom:auto;background:#193630aa;border-radius:20px;padding:5px 12px;font-size:12px;letter-spacing:0}
+.touch #tip:empty{display:none}
+.touch #action{font-size:13px}
+.touch #aim{width:38px;height:38px}
+@media(max-width:360px){.touch #pad{--unit:52px;left:12px;right:12px}}
 </style>
 <body>
+<div id="pad">
+ <div id="stick"><div id="nub"></div></div>
+ <button id="dash" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="m5 5 7 7-7 7m8-14 7 7-7 7"/></svg>疾跑</button>
+ <button id="hop"><svg viewBox="0 0 24 24"><path d="M12 17V3m-7 7 7-7 7 7M4 21h16"/></svg>跳跃</button>
+ <button id="use" hidden><svg viewBox="0 0 24 24"><path d="M3 21Q7 3 14 10T3 21M15 8l1-5m0 5 5-5m-5 6 5-1M7 13l2 2"/></svg><span id="verb"></span></button>
+ <button id="toss" hidden><svg viewBox="0 0 24 24"><path d="M3 17Q7 1 20 9m-6 2 7-1-3-7M3 21h5"/></svg>丢出</button>
+</div>
 <div id="hud">
 <svg id="aim" viewBox="0 0 48 48" fill="white">
 <circle id="dot" cx="24" cy="24" r="2.7" opacity=".82"/>
@@ -4291,7 +4320,8 @@ try{renderer=new T.WebGLRenderer({antialias:true,powerPreference:'high-performan
 catch(e){$('guide').textContent='需要支持 WebGL 2 的浏览器，请开启硬件加速后重试';throw e}
 document.body.prepend(renderer.domElement);
 renderer.shadowMap.enabled=true;renderer.shadowMap.type=T.PCFShadowMap;
-function resize(){renderer.setPixelRatio(min(devicePixelRatio,1.6,1800/innerWidth));renderer.setSize(innerWidth,innerHeight);camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix()}
+let touch=matchMedia('(any-pointer: coarse)').matches;
+function resize(){renderer.setPixelRatio(min(devicePixelRatio,touch?1.25:1.6,1800/innerWidth));camera.fov=touch?clamp(54+(1.1-innerWidth/innerHeight)*30,54,80):54;renderer.setSize(innerWidth,innerHeight);camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix()}
 resize();window.addEventListener('resize',resize);
 scene.fog=new T.FogExp2(0xb9e3f5,.010);
 function group(p=scene,x=0,y=0,z=0){let g=new T.Group();p.add(g);g.position.set(x,y,z);return g}
@@ -4302,7 +4332,7 @@ function ball(p,m,x,y,z,a,b=a,c=a,g=sphere){let o=mesh(p,g,m,x,y,z);o.scale.set(
 function tube(p,m,pts,r){let curve=new T.CatmullRomCurve3(pts.map(a=>new V(...a)));let o=mesh(p,new T.TubeGeometry(curve,36,r,10,false),m);for(let q of [pts[0],pts.at(-1)])ball(p,m,...q,r);return o}
 const ambient=new T.HemisphereLight(0xfff9fa,0xffd5bd,1.8),sun=new T.DirectionalLight(0xfff1cf,2);
 scene.add(ambient,sun,sun.target);
-sun.castShadow=true;Object.assign(sun.shadow.camera,{left:-21,right:21,top:21,bottom:-21,near:.1,far:130});sun.shadow.mapSize.set(2048,2048);sun.shadow.bias=-.00025;sun.shadow.normalBias=.022;
+sun.castShadow=true;Object.assign(sun.shadow.camera,{left:-21,right:21,top:21,bottom:-21,near:.1,far:130});sun.shadow.mapSize.setScalar(touch?1024:2048);sun.shadow.bias=-.00025;sun.shadow.normalBias=.022;
 const rim=new T.DirectionalLight(0xd5edff,.6);rim.position.set(-3,2,-2);scene.add(rim);
 function height(x,z){
  let d=hypot(x,z),u=clamp((d-3)/24),edge=max(abs(x),abs(z));
@@ -4836,17 +4866,17 @@ let cameraArm=distance;
 function view(dt=.016){
  let anchor=player.position.clone().add(new V(0,.9-.46*groundGap,0));
  let offset=new V(sin(yaw)*cos(pitch),sin(pitch),cos(yaw)*cos(pitch));
- let len=distance;
+ let len=distance*(touch?clamp(.67+.31*innerHeight/innerWidth,1,1.55):1),desiredArm=len;
  for(let o of obstacles){
  let dx=o.x-anchor.x,dz=o.z-anchor.z;
- if(dx*dx+dz*dz>(distance+2)**2)continue;
+ if(dx*dx+dz*dz>(desiredArm+2)**2)continue;
  let proj=dx*offset.x+dz*offset.z,base=height(o.x,o.z);
  if(proj>0&&anchor.y+proj*offset.y<base+o.h+.2&&anchor.y+proj*offset.y>base-.3){
  let t=proj/(cos(pitch)**2),r=o.r+.16,miss=dx*dx+dz*dz-proj*t;
  if(miss<(r+.5)**2){
  let near=max(1.1,t-sqrt(max(0,r*r-miss))/cos(pitch));
  let edge=T.MathUtils.smoothstep(sqrt(max(0,miss)),r,r+.5);
- len=min(len,mix(near,distance,edge))
+ len=min(len,mix(near,desiredArm,edge))
  }
  }}
  cameraArm=min(len,mix(cameraArm,len,1-Math.exp(-8*dt)));
@@ -4878,12 +4908,92 @@ function ready(){
  active=true;$('guide').style.opacity=0;
  if(!audio&&window.AudioContext)audio=new AudioContext();audio?.resume()
 }
-function reset(){chargeStart=null;keys.clear();down=drag=false;lastCursor=null;cancel()}
+function reset(){clearPads();chargeStart=null;keys.clear();down=drag=false;lastCursor=null;cancel()}
 const canvas=renderer.domElement;
 const instructions='<kbd>点击画面</kbd> 自由视角　<kbd>WASD</kbd> 移动　<kbd>Shift</kbd> 疾跑　<kbd>空格</kbd> 跳跃　滚轮缩放　<kbd>F1</kbd> 隐藏';
-$('guide').innerHTML=instructions;
+const fingers=new Map(),stick={x:0,y:0};
+let sprint=false;
+function touchMode(on){
+ touch=on;document.body.classList.toggle('touch',on);
+ $('guide').innerHTML=on?'左侧摇杆移动　滑动画面转向　双指缩放':instructions;
+ resize()
+}
+touchMode(touch);
+function moveStick(x,y){
+ const box=$('stick').getBoundingClientRect(),r=box.width*.31;
+ let u=x-box.left-box.width/2,v=y-box.top-box.height/2,d=hypot(u,v);
+ let gain=clamp((d/r-.13)/.87)/(d||1);
+ stick.x=u*gain;stick.y=-v*gain;
+ $('nub').style.transform='translate('+stick.x*r+'px,'+(-stick.y*r)+'px)'
+}
+function clearPads(){
+ fingers.clear();stick.x=stick.y=0;sprint=false;
+ $('nub').style.transform='';$('dash').setAttribute('aria-pressed','false');
+ for(let b of $('pad').querySelectorAll('button'))b.classList.remove('pressed')
+}
+window.addEventListener('pointerdown',e=>{
+ if(e.pointerType==='mouse'||e.pointerType==='')return;
+ if(!touch)touchMode(true);
+ const el=e.target.closest('#stick,button,canvas');
+ if(!el)return;
+ e.preventDefault();
+ if(!active){active=true;$('guide').style.opacity=0}
+ const id=el===canvas?'look':el.id;
+ if(id!=='look'&&Array.from(fingers.values()).some(f=>f.id===id))return;
+ el.setPointerCapture(e.pointerId);
+ fingers.set(e.pointerId,{id,el,x:e.clientX,y:e.clientY});
+ if(el.tagName==='BUTTON')el.classList.add('pressed');
+ if(id==='stick')moveStick(e.clientX,e.clientY);
+ if(id==='dash')$('dash').setAttribute('aria-pressed',String(sprint=!sprint));
+ if(id==='hop')jump();
+ if(id==='use'){
+  if(held)down=chargeStart===null;
+  else interact()
+ }
+ if(id==='toss')beginThrow()
+},{passive:false});
+window.addEventListener('pointermove',e=>{
+ const f=fingers.get(e.pointerId);if(!f)return;
+ let x=e.clientX,y=e.clientY;
+ if(f.id==='stick')moveStick(x,y);
+ if(f.id==='look'){
+  let other=Array.from(fingers.values()).find(t=>t!==f&&t.id==='look');
+  if(other){
+   let a=hypot(f.x-other.x,f.y-other.y),b=hypot(x-other.x,y-other.y);
+   if(min(a,b)>12)distance=clamp(distance*a/b,1.84,10)
+  }else{
+   yaw-=(x-f.x)*.006;pitch=clamp(pitch+(y-f.y)*.005,-.39,1.34)
+  }
+ }
+ f.x=x;f.y=y
+});
+function endTouch(e){
+ const f=fingers.get(e.pointerId);if(!f)return;
+ if(e.type==='pointerup'&&audio?.state!=='running')ready();
+ fingers.delete(e.pointerId);f.el.classList.remove('pressed');
+ if(f.id==='stick'){stick.x=stick.y=0;$('nub').style.transform=''}
+ if(f.id==='use'){down=false;cancel()}
+ if(f.id==='toss'){if(e.type==='pointerup')finishThrow();else chargeStart=null}
+}
+for(let event of ['pointerup','pointercancel','lostpointercapture'])window.addEventListener(event,endTouch);
+$('pad').oncontextmenu=e=>e.preventDefault();
+document.addEventListener('visibilitychange',()=>{if(document.hidden)reset()});
+window.addEventListener('orientationchange',reset);
+function beginThrow(){
+ if(held){chargeStart=performance.now();down=false;chew=0}
+}
+function finishThrow(){
+ if(chargeStart!==null){let power=throwPower();chargeStart=null;drop(power)}
+}
+function interact(){
+ if(!focus||held||airborne)return;
+ if(!active)ready();
+ if(focus.state==='loose')pickup(focus);
+ else if(focus.state==='rooted'){pulling=focus;sound(640,0,.36,true)}
+}
 document.addEventListener('pointerlockchange',()=>{locked=document.pointerLockElement===canvas;if(!locked){reset();$('guide').style.opacity=1}})
 canvas.onmousedown=e=>{
+ if(e.sourceCapabilities?.firesTouchEvents)return;
  ready();
  if(!locked){
  if(e.button===0&&held){down=chargeStart===null;return}
@@ -4914,15 +5024,11 @@ window.addEventListener('keydown',e=>{
  if(e.repeat)return;
  keys.add(e.code);
  if(e.code==='Escape')chargeStart=null;
- if(e.code==='KeyQ'&&held){chargeStart=performance.now();down=false;chew=0}
- if(e.code==='KeyE'&&focus&&!held&&!airborne){
- if(!active)ready();
- if(focus.state==='loose')pickup(focus);
- else if(focus.state==='rooted'){pulling=focus;sound(640,0,.36,true)}
- }
+ if(e.code==='KeyQ')beginThrow();
+ if(e.code==='KeyE')interact()
 });
 window.addEventListener('keyup',e=>{keys.delete(e.code);
- if(e.code==='KeyQ'&&chargeStart!==null){let power=throwPower();chargeStart=null;drop(power)}
+ if(e.code==='KeyQ')finishThrow();
  if(e.code==='KeyE')cancel()});
 window.addEventListener('blur',reset);
 function hud(){
@@ -4937,11 +5043,20 @@ function hud(){
  anchor.project(camera);cx=clamp(50+anchor.x*50,10,90);cy=clamp(50-anchor.y*50,Math.max(14,6500/innerHeight),78);
  if(abs(cx-50)<18&&cy>23&&cy<73)cy=20
  }
+ if(touch){
+   $('use').hidden=!held&&!focus;$('toss').hidden=!held;
+   let verb=held?'啃食':focus?.state==='loose'?'叼起':'拔出';
+   if($('verb').textContent!==verb)$('verb').textContent=verb;
+   if(focus&&innerHeight>innerWidth){cx=clamp(cx,17,83);cy=clamp(cy,24,58)}
+   else if(a){cx=50;cy=max(22,(!active||hint>0?124:85)*100/innerHeight)}
+ }
  $('aim').style.left=cx+'%';$('aim').style.top=cy+'%';
  $('action').style.left=cx+'%';$('action').style.top='calc('+cy+'% - 57px)';
  let label=charging?(frac===1?'已蓄满，松开 <kbd>Q</kbd> 丢出':'蓄力中，松开 <kbd>Q</kbd> 丢出'):focus?(focus.state==='rooted'?'长按 <kbd>E</kbd> 拔萝卜':'<kbd>E</kbd> 叼起来'):'';
+ if(touch)label=charging?(frac===1?'已蓄满，松手丢出':'蓄力中，松手丢出'):focus?(focus.state==='rooted'?'长按拔出':'点击叼起'):'';
  if($('action').innerHTML!==label)$('action').innerHTML=label;
  let tip=!charging&&hint>0&&$('guide').style.opacity!=='1'?'长按 <kbd>左键</kbd> 啃食　轻按 <kbd>Q</kbd> 丢出，长按蓄力':'';
+ if(touch&&tip)tip='长按啃食　轻点丢出，长按蓄力';
  if($('tip').innerHTML!==tip)$('tip').innerHTML=tip
 }
 let airborne=false,verticalSpeed=0,airPose=0,groundGap=0,onRock=false;
@@ -4956,7 +5071,9 @@ function jump(){
 function move(dt){
  previousPosition.copy(player.position);
  let input=k=>+keys.has('Key'+k),u=input('D')-input('A'),v=input('W')-input('S');
- let speed=keys.has('ShiftLeft')||keys.has('ShiftRight')?6.8:2.94;
+ let analog=!u&&!v&&touch;
+ if(analog){u=stick.x;v=stick.y}
+ let speed=keys.has('ShiftLeft')||keys.has('ShiftRight')||(analog&&sprint)?6.8:2.94;
  let moving=(u||v)&&!pulling;
  let target=heading;
  if(moving)target=yaw+Math.atan2(u,-v);
@@ -4978,7 +5095,7 @@ function move(dt){
  bend=mix(bend,clamp(diff*.32,-.21,.21),1-Math.exp(-18*dt));
  let p=player.position;
  if(moving){
- let angularGap=diff-travel,pace=clamp(1-abs(angularGap)/1.98);
+ let angularGap=diff-travel,pace=clamp(1-abs(angularGap)/1.98)*(analog?hypot(u,v):1);
  let direction=heading+angularGap*.53;
  p.x+=sin(direction)*speed*dt*pace;p.z+=cos(direction)*speed*dt*pace
  }
