@@ -4437,8 +4437,8 @@ function poseSkin(bob){
  let ang=bend*T.MathUtils.smoothstep(z,-.27,.53)*(1-leg),c=cos(ang),s=sin(ang);
  let dir=x*z>0?1:-1,step=leg*stride*dir,raise=max(0,lift*dir)*stride;
  xyz[i]=x*c+z*s+step*bob*twist*.077+leg*x*raise*.095;
- xyz[i+1]=y+leg*raise*.093;
- xyz[i+2]=z*c-x*s+step*bob*(.128-.05*abs(twist));
+ xyz[i+1]=y+leg*(raise*.093+.084*airPose);
+ xyz[i+2]=z*c-x*s+step*bob*(.128-.05*abs(twist))-leg*z*.105*airPose;
  norm[i]=baseNormals[i]*c+baseNormals[i+2]*s;
  norm[i+2]=baseNormals[i+2]*c-baseNormals[i]*s
  }
@@ -4537,7 +4537,7 @@ for(let i=0;i<520;i++){
  let x=range(-148,148),z=range(-148,148),r=range(.26,1.37);
  if(hypot(x,z)<8)continue;
  add(crown,pick([0x94968a,0xaaa79c,0x878e8a]),x,height(x,z)-.1,z,r,r*.78,r*.86,range(-.45,.45));
- obstacles.push({x,z,r:r*.86,h:r*.85})
+ obstacles.push({x,z,r:r*.86,h:r*.85,rockTop:height(x,z)+r*.78-.1})
 }
 for(let i=0;i<510;i++){
  let x=range(-65,65),z=range(-65,65),c=pick([0xfff2cb,0xffc13d,0xffffff,0xf1a8cd,0xbc96ed]);
@@ -4834,7 +4834,7 @@ let yaw=.555,pitch=.143,distance=4.04,heading=0,elapsed=0,phase=0,stride=0;
 const cull=new T.Sphere(),frustum=new T.Frustum(),aimPoint=new V(),vp=new T.Matrix4();
 let cameraArm=distance;
 function view(dt=.016){
- let anchor=player.position.clone().add(new V(0,.9,0));
+ let anchor=player.position.clone().add(new V(0,.9-.46*groundGap,0));
  let offset=new V(sin(yaw)*cos(pitch),sin(pitch),cos(yaw)*cos(pitch));
  let len=distance;
  for(let o of obstacles){
@@ -4865,7 +4865,7 @@ function select(){
  }
  let p=o.g.position,d=p.distanceToSquared(player.position);
  o.g.visible=d<33**2&&frustum.intersectsSphere(cull.set(p,1));
- if(d>2.75**2||held)continue;
+ if(d>2.75**2||held||airborne)continue;
  aimPoint.copy(p);aimPoint.y+=o.state==='rooted'?.34:0;aimPoint.project(camera);
  if(abs(aimPoint.x)>1||abs(aimPoint.y)>1||aimPoint.z>1)continue;
  let cost=aimPoint.x**2+aimPoint.y**2+d*.055-(o.state==='loose'?1.7:0);
@@ -4880,7 +4880,7 @@ function ready(){
 }
 function reset(){chargeStart=null;keys.clear();down=drag=false;lastCursor=null;cancel()}
 const canvas=renderer.domElement;
-const instructions='<kbd>点击画面</kbd> 自由视角　<kbd>WASD</kbd> 移动　<kbd>Shift</kbd> 疾跑　滚轮缩放　<kbd>F1</kbd> 隐藏';
+const instructions='<kbd>点击画面</kbd> 自由视角　<kbd>WASD</kbd> 移动　<kbd>Shift</kbd> 疾跑　<kbd>空格</kbd> 跳跃　滚轮缩放　<kbd>F1</kbd> 隐藏';
 $('guide').innerHTML=instructions;
 document.addEventListener('pointerlockchange',()=>{locked=document.pointerLockElement===canvas;if(!locked){reset();$('guide').style.opacity=1}})
 canvas.onmousedown=e=>{
@@ -4909,12 +4909,13 @@ function orbit(e){
 window.addEventListener('mousemove',orbit);
 canvas.onwheel=e=>{e.preventDefault();distance=clamp(distance*Math.exp(e.deltaY*.001),1.84,10)};
 window.addEventListener('keydown',e=>{
+ if(e.code==='Space'){e.preventDefault();if(!e.repeat)jump();return}
  if(e.code==='F1'){e.preventDefault();if(!e.repeat)$('hud').hidden=!$('hud').hidden;return}
  if(e.repeat)return;
  keys.add(e.code);
  if(e.code==='Escape')chargeStart=null;
  if(e.code==='KeyQ'&&held){chargeStart=performance.now();down=false;chew=0}
- if(e.code==='KeyE'&&focus&&!held){
+ if(e.code==='KeyE'&&focus&&!held&&!airborne){
  if(!active)ready();
  if(focus.state==='loose')pickup(focus);
  else if(focus.state==='rooted'){pulling=focus;sound(640,0,.36,true)}
@@ -4942,6 +4943,15 @@ function hud(){
  if($('action').innerHTML!==label)$('action').innerHTML=label;
  let tip=!charging&&hint>0&&$('guide').style.opacity!=='1'?'长按 <kbd>左键</kbd> 啃食　轻按 <kbd>Q</kbd> 丢出，长按蓄力':'';
  if($('tip').innerHTML!==tip)$('tip').innerHTML=tip
+}
+let airborne=false,verticalSpeed=0,airPose=0,groundGap=0,onRock=false;
+const landing=spring(25,.57);
+function jump(){
+ if(airborne||pulling)return;
+ airborne=true;verticalSpeed=5.9;
+ for(let e of ears)e.flap.v+=3;
+ tailBounce.v-=3.8;
+ if(held)gripPitch.v+=2.4
 }
 function move(dt){
  previousPosition.copy(player.position);
@@ -4976,18 +4986,45 @@ function move(dt){
  let dist=hypot(pulling.x-p.x,pulling.z-p.z);
  if(dist>.001)p.addScaledVector(new V(pulling.x-p.x,0,pulling.z-p.z),clamp(dist-mouth.position.z,-dt*6,dt*6)/dist)
  }
+ const gravity=18;
+ let nextY=p.y+(verticalSpeed-.5*gravity*dt)*dt;
+ let support=-Infinity;
  for(let o of obstacles){
- let x=p.x-o.x,z=p.z-o.z,r=o.r+.64;
- if(x*x+z*z<r*r){let d=hypot(x,z)||1;p.x=o.x+r*x/d;p.z=o.z+r*z/d}
+ let x=p.x-o.x,z=p.z-o.z,r=o.r+(o.rockTop===undefined?.64:.3);
+ if(x*x+z*z>=r*r)continue;
+ if(o.rockTop!==undefined&&(airborne||onRock)&&max(p.y,nextY)>=o.rockTop){
+   support=max(support,o.rockTop);
+   continue
  }
- p.x=clamp(p.x,-149,149);p.z=clamp(p.z,-149,149);p.y=height(p.x,p.z);
- stride=mix(stride,moving||abs(turnRate)>1?1:0,min(1,dt*18));phase+=dt*stride*(speed>4?18:11);
+ let d=hypot(x,z)||1;p.x=o.x+r*x/d;p.z=o.z+r*z/d
+ }
+ p.x=clamp(p.x,-149,149);p.z=clamp(p.z,-149,149);
+ let ground=height(p.x,p.z),floorY=max(ground,support);
+ if(onRock&&p.y>floorY+.01)airborne=true;
+ if(airborne){
+   verticalSpeed-=gravity*dt;
+   p.y=nextY;
+   if(p.y<=floorY){
+     let impact=clamp(-verticalSpeed/6);
+     airborne=false;verticalSpeed=0;landing.v-=3.8*impact;
+     for(let e of ears)e.flap.v-=4*impact;
+     tailBounce.v+=5*impact;
+     if(held)gripPitch.v-=3*impact
+   }
+ }
+ if(!airborne)p.y=floorY;
+ onRock=!airborne&&support>ground;
+ groundGap=p.y-ground;
+ blob.position.y=.019-groundGap;soft.opacity=1/(1+2.5*groundGap);
+ airPose=mix(airPose,airborne?1:0,1-Math.exp(-18*dt));
+ let squash=landing.step(0,dt,.09);
+ stride=mix(stride,!airborne&&(moving||abs(turnRate)>1)?1:0,min(1,dt*18));phase+=dt*stride*(speed>4?18:11);
  let bob=sin(phase),s=sin(elapsed*2.8);
  let slope=(height(p.x+.58*sin(heading),p.z+.58*cos(heading))-height(p.x-.58*sin(heading),p.z-.58*cos(heading)))/1.16;
- body.position.y=.732+.009*s+stride*(.037-.05*cos(phase*2))-.092*pull+.085*kick;
- body.rotation.x=-Math.atan(slope)+.022*s+.038*stride*bob+.32*pull+.08*throwPower()-.24*kick+.079*bite;
+ body.position.y=.732+.62*squash+.009*s+stride*(.037-.05*cos(phase*2))-.092*pull+.085*kick;
+ body.rotation.x=-Math.atan(slope)*(1-airPose)-airPose*clamp(verticalSpeed*.03,-.15,.15)+.022*s+.038*stride*bob+.32*pull+.08*throwPower()-.24*kick+.079*bite;
  body.rotation.z=.045*bob*stride-.012*turnRate+.024*pull*sin(elapsed*46);
- body.scale.set(1+.04*bite,1+.009*s-.044*pull,1+.035*pull);
+ body.scale.set(1+.04*bite-.46*squash,1+.009*s-.044*pull+squash,1+.035*pull-.32*squash);
  poseSkin(bob);
 
  secondaryMotion(dt,bob);
