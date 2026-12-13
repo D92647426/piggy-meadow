@@ -4310,7 +4310,7 @@ function height(x,z){
 }
 const player=group(),body=group(player,0,.72),face=group(body);
 const peach=matte(0xffbfa3),pink=matte(0xfa4475),nose=matte(0xff7586),ink=matte(0x29222b);
-ink.roughness=.37;
+ink.roughness=.315;
 for(let m of [peach,pink,nose]){
  m.roughness=.68;
  m.onBeforeCompile=s=>{s.fragmentShader=s.fragmentShader.replace('#include <opaque_fragment>',`
@@ -4322,14 +4322,17 @@ for(let m of [peach,pink,nose]){
 function blend(a,b,k){let t=max(k-abs(a-b),0);return min(a,b)-t*t/(4*k)}
 function skin(x,y,z){
  let front=max(0,z),u=z+.32*front*front*(y+.14),v=y+.13*front**3+.03*z-.04*min(0,y);
+ // Ease the upper rump down gradually while retaining the belly and leg roots.
+ v+=.037*T.MathUtils.smoothstep(-z,.02,.75)*T.MathUtils.smoothstep(y,-.09,.42);
  let core=(sqrt((x/.577)**2+(v/.554)**2+abs(u/.972)**2.84)-1)*.55;
  // A rounded cap replaces the sloping front of the torso. The nose sits
  // on a broad convex pad, with one continuous arc from brow to jaw.
  if(z>.12){
  let lower=T.MathUtils.smoothstep(-y,-.02,.32),t=T.MathUtils.smoothstep(z,.12,.88);
- let pad=.034*Math.exp(-((y+.142)**2/.069+x*x/.119));
- let cap=(sqrt((x/(.577-.039*t+.016*lower*t))**2+((y+.047*t)/(.554-.013*t))**2+
-     max(0,(z-.509-pad)/.601)**2.18)-1)*.54;
+ let pad=.017*Math.exp(-((y+.142)**2/.069+x*x/.119));
+ let cheeks=.033*Math.exp(-((y+.175)**2/.047+((x*x-.084)**2)/.009));
+ let cap=(sqrt((x/(.577-.043*t+.022*lower*t+cheeks*t))**2+((y+.047*t)/(.554-.013*t))**2+
+     max(0,(z-.499-pad+.082*(y+.12))/.553)**2.16)-1)*.54;
  core=mix(core,cap,T.MathUtils.smoothstep(z,.12,.424))
  }
  if(y>-.07)return core;
@@ -4380,10 +4383,12 @@ for(let i=0;i<rest.length;i+=3){
  let radius=hypot(x-.274,z-(z>0?.515:-.544));
  legWeights[i/3]=T.MathUtils.smoothstep(-y,.365,.728)*
    (1-T.MathUtils.smoothstep(radius,.113,.273))*T.MathUtils.smoothstep(x,.071,.166);
- let shade=.16*Math.exp(-((x-.34)**2+(y-.31)**2+(z-.58)**2)/.033)
- +.15*Math.exp(-(x*x+(y+.165)**2+(z-1.143)**2)/.035)
+ let shade=.18*Math.exp(-((x-.348)**2+(y-.333)**2+(z-.64)**2)/.026)
+ +.21*Math.exp(-((x-.215)**2+y*y+(z-1.012)**2)/.0045)
+ +.18*Math.exp(-(x*x*.55+(y+.175)**2+(z-1.054)**2)/.024)
  +.16*T.MathUtils.smoothstep(-y,.3,.52)*(1-T.MathUtils.smoothstep(-y,.52,.71));
- tint.push(1-shade*.38,1-shade,1-shade*.74)
+ let blush=.075*Math.exp(-((x-.30)**2/.019+(y+.154)**2/.013+(z-.927)**2/.032));
+ tint.push(1-shade*.54,1-shade-blush,1-shade*.8-blush*.48)
 }
 skinGeo.setAttribute('color',new T.Float32BufferAttribute(tint,3));
 hide.material=peach.clone();hide.material.onBeforeCompile=peach.onBeforeCompile;hide.material.vertexColors=true;
@@ -4396,13 +4401,13 @@ for(let side of [-1,1]){
  // Recess each round bead along the surface normal, leaving a domed eye.
  eye.position.addScaledVector(new V(0,0,1).applyQuaternion(eye.quaternion),-.012);
  ball(eye,ink,0,0,0,.053,.057,.053);eyes.push(eye);
- let ear=group(face,side*.36,.341,.67);ears.push(ear);
+ let ear=group(face,side*.348,.333,.64);ears.push(ear);
  ear.rotation.order='YXZ';ear.rotation.y=side*.74;ear.rotation.x=-.62;ear.rotation.z=-side*.16;
  ball(ear,peach,0,.016,-.006,.158,.167,.064);
  let arc=[];for(let i=0;i<=18;i++){let a=i/18*PI;arc.push([.153*cos(a),.078-.225*sin(a),.007+.024*sin(a)])}
  tube(ear,pink,arc,.032)
 }
-let muzzle=group(face,0,-.159,faceZ(0,-.159)+.017);
+let muzzle=group(face,0,-.159,faceZ(0,-.159)+.011);
 // Rounded oval snout with two inset nostril cavities.
 let snout=sculpt((x,y,z)=>{
  let a=(sqrt((x/.19)**2+(y/.124)**2+abs(z/.078)**3)-1)*.099;
@@ -4411,7 +4416,7 @@ let snout=sculpt((x,y,z)=>{
 },[86,58,40],.005,[-.213,-.143,-.097]);
 mesh(muzzle,snout,nose);
 for(let s of [-1,1])ball(muzzle,ink,.064*s,0,.047,.032,.052,.015);
-let tail=group(body,0,.341,-.712);
+let tail=group(body,0,.312,-.712);
 tube(tail,peach,[[0,0,0],[.01,.089,-.098],[.078,.14,-.183],[.093,.085,-.248],[.035,-.002,-.278],[-.045,-.039,-.216],[-.06,.019,-.155],[-.028,.121,-.15],[.028,.193,-.211]],.032);
 let mouth=group(face,0,-.31,faceZ(0,-.31)+.091);
 let bend=0,turnRate=0;
@@ -4794,7 +4799,7 @@ function move(dt){
  }
  if(pulling){
  let dist=hypot(pulling.x-p.x,pulling.z-p.z);
- if(dist>.001)p.addScaledVector(new V(pulling.x-p.x,0,pulling.z-p.z),clamp(dist-1.165,-dt*6,dt*6)/dist)
+ if(dist>.001)p.addScaledVector(new V(pulling.x-p.x,0,pulling.z-p.z),clamp(dist-mouth.position.z,-dt*6,dt*6)/dist)
  }
  for(let o of obstacles){
  let x=p.x-o.x,z=p.z-o.z,r=o.r+.64;
