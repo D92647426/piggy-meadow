@@ -22,6 +22,7 @@ body{touch-action:none;overscroll-behavior:none;-webkit-user-select:none;-webkit
 #pad button.pressed,#pad #dash[aria-pressed=true]{color:#294a32;background:#fff3bc;border-color:white}
 #pad button.pressed{transform:scale(.95)}
 #pad svg{width:39%;fill:none;stroke:currentColor;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}
+#pad #roll{right:calc(var(--unit) + 13px);bottom:calc(var(--unit) + 12px);background:#774327da}
 #hop,#toss{right:0}
 #pad #use{right:calc(var(--unit) + 13px);background-color:#943e20c9}
 #pad #use.pressed{background:#ffdbad}
@@ -39,6 +40,7 @@ body{touch-action:none;overscroll-behavior:none;-webkit-user-select:none;-webkit
 <div id="pad">
  <div id="stick"><div id="nub"></div></div>
  <button id="dash" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="m5 5 7 7-7 7m8-14 7 7-7 7"/></svg>疾跑</button>
+ <button id="roll" hidden><svg viewBox="0 0 24 24"><path d="M20 10a8 8 0 1 0-1 7M20 4v6h-6"/></svg>打滚</button>
  <button id="hop"><svg viewBox="0 0 24 24"><path d="M12 17V3m-7 7 7-7 7 7M4 21h16"/></svg>跳跃</button>
  <button id="use" hidden><svg viewBox="0 0 24 24"><path d="M3 21Q7 3 14 10T3 21M15 8l1-5m0 5 5-5m-5 6 5-1M7 13l2 2"/></svg><span id="verb"></span></button>
  <button id="toss" hidden><svg viewBox="0 0 24 24"><path d="M3 17Q7 1 20 9m-6 2 7-1-3-7M3 21h5"/></svg>丢出</button>
@@ -4334,9 +4336,22 @@ const ambient=new T.HemisphereLight(0xfff9fa,0xffd5bd,1.8),sun=new T.Directional
 scene.add(ambient,sun,sun.target);
 sun.castShadow=true;Object.assign(sun.shadow.camera,{left:-21,right:21,top:21,bottom:-21,near:.1,far:130});sun.shadow.mapSize.setScalar(touch?1024:2048);sun.shadow.bias=-.00025;sun.shadow.normalBias=.022;
 const rim=new T.DirectionalLight(0xd5edff,.6);rim.position.set(-3,2,-2);scene.add(rim);
+// A level basin keeps the wet surface horizontal on the hillside.
+const mudX=-3.4,mudZ=-5.6,mudY=-.89;
+function mudEdge(a){return 1+.071*sin(3*a+.3)+.054*cos(5*a)+.03*sin(8*a)}
+function mudRadius(x,z){
+ let u=(x-mudX)/3.65,v=(z-mudZ)/3.15;
+ return hypot(u,v)/mudEdge(Math.atan2(v,u))
+}
+function mudPoint(a,r,y){
+ return new V(mudX+3.65*cos(a)*r*mudEdge(a),y,mudZ+3.15*sin(a)*r*mudEdge(a))
+}
 function height(x,z){
+ let basin=hypot((x-mudX)/3.65,(z-mudZ)/3.15);
+ if(basin<1.34)return mudY;
  let d=hypot(x,z),u=clamp((d-3)/24),edge=max(abs(x),abs(z));
- return (.24+.76*u*u*(3-2*u))*(2.25*sin(x*.089)*cos(z*.101)+1.65*sin(z*.145+x*.039)+1.22*sin(x*.164+z*.06)+.34*sin(z*.34-x*.17)) + max(0,edge-135)**2*.022
+ let hill=(.24+.76*u*u*(3-2*u))*(2.25*sin(x*.089)*cos(z*.101)+1.65*sin(z*.145+x*.039)+1.22*sin(x*.164+z*.06)+.34*sin(z*.34-x*.17)) + max(0,edge-135)**2*.022;
+ return mix(mudY,hill,T.MathUtils.smoothstep(basin,1.34,2.06))
 }
 const player=group(),body=group(player,0,.72),face=group(body);
 const peach=matte(0xffbfa3),pink=matte(0xfa4475),nose=matte(0xff7586),ink=matte(0x29222b);
@@ -4534,6 +4549,108 @@ for(let i=0;i<pos.count;i++){
 }
 land.setAttribute('color',new T.Float32BufferAttribute(colors,3));land.computeVertexNormals();
 mesh(scene,land,new T.MeshLambertMaterial({vertexColors:true})).castShadow=false;
+function buildPool(){
+ const pts=[],rgb=[],faces=[],n=96;
+ let bands=[[0,0x915638,.014],[.53,0xa96843,.014],[.86,0x995834,.014],[.94,0x81482d,.014],[.97,0xbb7a45,.052],[1.04,0xd59d5d,.046],[1.12,0xa0713d,.009]];
+ bands.forEach(([r,tint,y],j)=>{
+  for(let i=0;i<n;i++){
+   let a=tau*i/n,p=mudPoint(a,r,mudY+y);
+   pts.push(p.x,max(p.y,height(p.x,p.z)+.012),p.z);
+   rgb.push(...color(tint).multiplyScalar(1+r*.08*sin(a*9)).toArray());
+   if(!j)continue;
+   let k=i+j*n,m=j*n+(i+1)%n;
+   faces.push(k-n,m,k,k-n,m-n,m)
+  }
+ });
+ const geo=new T.BufferGeometry();
+ geo.setAttribute('position',new T.Float32BufferAttribute(pts,3));
+ geo.setAttribute('color',new T.Float32BufferAttribute(rgb,3));
+ geo.setIndex(faces);geo.computeVertexNormals();
+ mesh(scene,geo,new T.MeshStandardMaterial({vertexColors:true,roughness:.46})).castShadow=false;
+ const foam=matte(0xe3af76);
+ const wet=matte(0x784029);wet.roughness=.29;
+ for(let i=0;i<11;i++){
+  let a=2.4*i,p=mudPoint(a,.78+.08*cos(9*a),mudY);
+  let lump=ball(scene,wet,p.x,mudY-.025,p.z,.15+.07*sin(a),.08,.11);
+  lump.rotation.y=a;ball(scene,wet,p.x+.16,mudY,p.z+.1,.057,.035,.054)
+ }
+ for(let i=0;i<15;i++){
+  let a=i*2.4,p=mudPoint(a,.54+.27*sin(7*a),mudY+.014);
+  let spot=ball(scene,foam,p.x,p.y,p.z,.052+.022*cos(i),.005,.025);
+  spot.castShadow=false;
+  if(i%3===0)ball(scene,foam,p.x+.11,p.y,p.z+.07,.024,.004,.017).castShadow=false
+ }
+}
+buildPool();
+const ripples=Array.from({length:8},()=>{
+ let ring=mesh(scene,new T.RingGeometry(.94,1,48),new T.MeshBasicMaterial({color:0xffcf95,transparent:true,depthWrite:false}));
+ ring.rotation.x=-PI/2;ring.castShadow=ring.receiveShadow=ring.visible=false;
+ return {ring,age:1}
+});
+let rippleIndex=0,nextBubble=0,rollTime=-1;
+const lids=eyes.map(eye=>{
+ let lid=group(eye,0,0,.027);lid.visible=false;
+ tube(lid,ink,Array.from({length:11},(_,i)=>[.009*(i-5),.021-.0016*(i-5)**2,0]),.011);
+ return lid
+});
+function splash(p,large){
+ let wave=ripples[rippleIndex++%ripples.length];
+ wave.age=0;wave.size=large?.87:.34;
+ wave.ring.position.set(p.x,mudY+.023,p.z);
+ if(large){
+  for(let side of [-1,1]){
+   let axis=new V(side,0,0).applyQuaternion(player.quaternion);
+   let from=new V(p.x,mudY+.12,p.z).addScaledVector(axis,.44);
+   burst(from,0x804124,8);
+   for(let i=particles.length-8;i<particles.length;i++){
+    let drop=particles[i];drop.v.addScaledVector(axis,range(.65,1.9));
+    drop.v.y+=1.05;drop.m.scale.multiplyScalar(1.43)
+   }
+  }
+  sound(380,100,.14,true,.09);sound(170,65,.16)
+ }
+}
+function inMud(){return !airborne&&!onRock&&mudRadius(player.position.x,player.position.z)<.86}
+function roll(){
+ if(!inMud()||rollTime>=0||pulling||chargeStart!==null)return;
+ if(!active)ready();
+ rollTime=0;down=false;chew=0;turnRate=0
+}
+function wallow(dt){
+ if(elapsed>=nextBubble){
+  nextBubble=elapsed+1.35;
+  splash(mudPoint(elapsed*2.4,.58,mudY),false)
+ }
+ for(let w of ripples){
+  if(w.age>=1)continue;
+  w.age+=dt*1.55;w.ring.visible=w.age<1;
+  w.ring.scale.setScalar(.05+w.age*w.size);
+  w.ring.material.opacity=.78*max(0,1-w.age)
+ }
+ let t=rollTime;
+ if(t<0)return;
+ let smooth=T.MathUtils.smoothstep;
+ let back=smooth(t,.15,.65)-smooth(t,2.02,2.54);
+ let wiggle=sin((t-.65)*12)*back*back,angle=PI*back+.36*wiggle;
+ body.rotation.z=angle;
+ body.rotation.x=.065*back*sin(10*t);
+ body.position.x=-.49*sin(angle);
+ blob.position.x=body.position.x;
+ body.position.y=.732-.246*back-.087*sin(angle)**2-.075*sin(PI*clamp(t/.15))+.083*sin(PI*clamp((t-.16)/.34));
+ body.scale.y=1-.09*sin(PI*clamp(t/.15));
+ tail.rotation.x+=.18*wiggle;
+ for(let i=0;i<eyes.length;i++){
+  eyes[i].scale.setScalar(1);eyes[i].children[0].visible=back<.6;lids[i].visible=back>=.6
+ }
+ for(let beat of [.38,.81,1.34,1.87,2.31])if(t<=beat&&t+dt>beat){
+  splash(new V(body.position.x,0,0).applyQuaternion(player.quaternion).add(player.position),true);
+  tailBounce.v+=3;for(let ear of ears)ear.flap.v-=3
+ }
+ rollTime+=dt;
+ if(rollTime>=2.56){
+  rollTime=-1;blob.position.x=body.position.x=0;landing.v=-2.3
+ }
+}
 // Shared geometry batches for low-poly woodland.
 const trunk=new T.CylinderGeometry(.63,1,1,7),crown=new T.IcosahedronGeometry(1,1);
 let batches=new Map(),obstacles=[],dummy=new T.Object3D();
@@ -4570,7 +4687,7 @@ for(let i=0;i<690;i++){
 }
 for(let i=0;i<520;i++){
  let x=range(-148,148),z=range(-148,148),r=range(.26,1.37);
- if(hypot(x,z)<8)continue;
+ if(hypot(x,z)<8||mudRadius(x,z)<1.55)continue;
  add(crown,pick([0x94968a,0xaaa79c,0x878e8a]),x,height(x,z)-.1,z,r,r*.78,r*.86,range(-.45,.45));
  obstacles.push({x,z,r:r*.86,h:r*.85,rockTop:height(x,z)+r*.78-.1})
 }
@@ -4578,6 +4695,7 @@ for(let i=0;i<510;i++){
  let x=range(-65,65),z=range(-65,65),c=pick([0xfff2cb,0xffc13d,0xffffff,0xf1a8cd,0xbc96ed]);
  for(let j=0;j<10;j++){
  let u=x+range(-1.3,1.3),v=z+range(-1,1),y=height(u,v),h=range(.21,.39);
+ if(mudRadius(u,v)<1.12)continue;
  add(trunk,0x669533,u,y+h/2,v,.014,h,.014);add(pebble,c,u,y+h,v,.082,.049,.082,.3)
  }
 }
@@ -4619,6 +4737,7 @@ function grassAround(x,z){
  let n=(Math.imul(i,375761393)^Math.imul(j,668265263))>>>0;
  for(let b=0;b<28;b++){
  n=(Math.imul(n,1664525)+1013904223)>>>0;let u=i+(n&1023)/1024,v=j+(n>>>10&1023)/1024,f=(n>>>20)/4096;
+ if(abs(u-mudX)<5&&abs(v-mudZ)<5&&mudRadius(u,v)<1.09)continue;
  let h=(.093+.28*f)*(.85+.23*sin(u+v));dummy.position.set(u,height(u,v)-.022,v);dummy.rotation.set(0,f*104,0);dummy.scale.set(.035+.028*f,h,h);dummy.updateMatrix();
  grass.setMatrixAt(k,dummy.matrix);grass.setColorAt(k++,green.clone().lerp(lime,clamp(meadow(u,v)+f*.45-.17)).multiplyScalar(.78+f*.31))
  }}
@@ -4680,14 +4799,14 @@ function plant(x,z){
 function spawn(outside=false){
  for(let i=0;i<80;i++){
  let x=range(-145,145),z=range(-145,145),p=new V(x,height(x,z),z);
- if(hypot(x,z)<5)continue;
+ if(hypot(x,z)<5||mudRadius(x,z)<1.14)continue;
  if(outside&&(p.distanceTo(player.position)<18||frustum.containsPoint(p)))continue;
  if(obstacles.some(o=>(o.x-x)**2+(o.z-z)**2<(o.r+.52)**2))continue;
  plant(x,z);return true
  }
  return false
 }
-for(let [x,z] of [[0,1.85],[-3.3,3.6],[2.7,5.3],[-1.9,-4],[4,-2],[-6,1.2],[1.8,9]])plant(x,z);
+for(let [x,z] of [[0,1.85],[-3.3,3.6],[2.7,5.3],[1.7,-4.2],[4,-2],[-6,1.2],[1.8,9]])plant(x,z);
 for(let i=0;i<1060;i++)spawn();
 const outlineMat=new T.MeshBasicMaterial({color:0xfffee1,side:T.BackSide});
 function outline(o,on){
@@ -4900,7 +5019,7 @@ function select(){
  }
  let p=o.g.position,d=p.distanceToSquared(player.position);
  o.g.visible=d<33**2&&frustum.intersectsSphere(cull.set(p,1));
- if(d>2.75**2||held||airborne)continue;
+ if(d>2.75**2||held||airborne||rollTime>=0)continue;
  aimPoint.copy(p);aimPoint.y+=o.state==='rooted'?.34:0;aimPoint.project(camera);
  if(abs(aimPoint.x)>1||abs(aimPoint.y)>1||aimPoint.z>1)continue;
  let cost=aimPoint.x**2+aimPoint.y**2+d*.055-(o.state==='loose'?1.7:0);
@@ -4951,6 +5070,7 @@ window.addEventListener('pointerdown',e=>{
  if(id==='stick')moveStick(e.clientX,e.clientY);
  if(id==='dash')$('dash').setAttribute('aria-pressed',String(sprint=!sprint));
  if(id==='hop')jump();
+ if(id==='roll')roll();
  if(id==='use'){
   if(held)down=chargeStart===null;
   else interact()
@@ -4985,13 +5105,13 @@ $('pad').oncontextmenu=e=>e.preventDefault();
 document.addEventListener('visibilitychange',()=>{if(document.hidden)reset()});
 window.addEventListener('orientationchange',reset);
 function beginThrow(){
- if(held){chargeStart=performance.now();down=false;chew=0}
+ if(held&&rollTime<0){chargeStart=performance.now();down=false;chew=0}
 }
 function finishThrow(){
  if(chargeStart!==null){let power=throwPower();chargeStart=null;drop(power)}
 }
 function interact(){
- if(!focus||held||airborne)return;
+ if(!focus||held||airborne||rollTime>=0)return;
  if(!active)ready();
  if(focus.state==='loose')pickup(focus);
  else if(focus.state==='rooted'){pulling=focus;sound(640,0,.36,true)}
@@ -5029,6 +5149,7 @@ window.addEventListener('keydown',e=>{
  if(e.repeat)return;
  keys.add(e.code);
  if(e.code==='Escape')chargeStart=null;
+ if(e.code==='KeyR')roll();
  if(e.code==='KeyQ')beginThrow();
  if(e.code==='KeyE')interact()
 });
@@ -5040,7 +5161,7 @@ function hud(){
  if(focus?.lines)for(let line of focus.lines)line.visible=!$('hud').hidden;
  let charging=chargeStart!==null;
  let a=charging||focus||(held&&down),frac=charging?throwPower():pulling?pull:held&&down?chew/biteTime:0;
- $('dot').style.display=a?'none':'';$('hoof').style.display=a?'':'none';
+ $('dot').style.display=a||rollTime>=0?'none':'';$('hoof').style.display=a?'':'none';
  $('progress').style.display=frac?'':'none';$('progress').setAttribute('stroke-dasharray',frac?frac*100+' 101':'0 101');
  let anchor=focus?focus.g.position.clone().add(new V(0,focus.state==='rooted'?1.02:.65,0)):held&&down?mouth.getWorldPosition(new V()).add(new V(0,.45,0)):null;
  let cx=50,cy=charging?max(22,8500/innerHeight):50;
@@ -5062,12 +5183,16 @@ function hud(){
  if($('action').innerHTML!==label)$('action').innerHTML=label;
  let tip=!charging&&hint>0&&$('guide').style.opacity!=='1'?'长按 <kbd>左键</kbd> 啃食　轻按 <kbd>Q</kbd> 丢出，长按蓄力':'';
  if(touch&&tip)tip='长按啃食　轻点丢出，长按蓄力';
+ if(touch){$('roll').hidden=!inMud()||rollTime>=0||charging||!!pulling;
+ if(rollTime>=0)$('toss').hidden=$('use').hidden=true}
+ else if(inMud()&&rollTime<0&&!charging&&!pulling)tip='<kbd>R</kbd> 泥潭打滚';
+ if(rollTime>=0)tip='';
  if($('tip').innerHTML!==tip)$('tip').innerHTML=tip
 }
 let airborne=false,verticalSpeed=0,airPose=0,groundGap=0,onRock=false;
 const landing=spring(25,.57);
 function jump(){
- if(airborne||pulling)return;
+ if(airborne||pulling||rollTime>=0)return;
  airborne=true;verticalSpeed=5.9;
  for(let e of ears)e.flap.v+=3;
  tailBounce.v-=3.8;
@@ -5079,7 +5204,7 @@ function move(dt){
  let analog=!u&&!v&&touch;
  if(analog){u=stick.x;v=stick.y}
  let speed=keys.has('ShiftLeft')||keys.has('ShiftRight')||(analog&&sprint)?6.8:2.94;
- let moving=(u||v)&&!pulling;
+ let moving=(u||v)&&!pulling&&rollTime<0;
  let target=heading;
  if(moving)target=yaw+Math.atan2(u,-v);
  if(pulling)target=Math.atan2(pulling.x-player.position.x,pulling.z-player.position.z);
@@ -5147,7 +5272,10 @@ function move(dt){
  body.rotation.x=-Math.atan(slope)*(1-airPose)-airPose*clamp(verticalSpeed*.03,-.15,.15)+.022*s+.038*stride*bob+.32*pull+.08*throwPower()-.24*kick+.079*bite;
  body.rotation.z=.045*bob*stride-.012*turnRate+.024*pull*sin(elapsed*46);
  body.scale.set(1+.04*bite-.46*squash,1+.009*s-.044*pull+squash,1+.035*pull-.32*squash);
- poseSkin(bob);
+ if(rollTime>=0){
+  let gait=phase;phase=rollTime*13;stride=.84*sin(PI*rollTime/2.56);
+  poseSkin(sin(phase));phase=gait;stride=0
+ }else poseSkin(bob);
 
  secondaryMotion(dt,bob);
  let openness=pull>.44||bite>.69?.1:clamp(abs((elapsed+1)%4.1-2)*13,.085,1);
@@ -5249,11 +5377,12 @@ function walkHerd(dt){
 }
 function update(dt){
  elapsed+=dt;hint-=dt;kick=max(0,kick-dt*3);bite=max(0,bite-dt*3.6);
- move(dt);view(dt);walkHerd(dt);select();
+ move(dt);wallow(dt);view(dt);walkHerd(dt);select();
  if(pulling){
  pull=min(1,pull+dt);pulling.g.position.y=height(pulling.x,pulling.z)-.035+portions[0].center+.185*pull;pulling.g.rotation.z=.067*sin(elapsed*42);
  if(pull>=1)release()
  }
+ if(rollTime>=0)down=false;
  if(held&&down){chew+=dt;if(chew>=biteTime)eat()}else chew=0;
  for(let o of roots)if(o.state==='flying')updateFlight(o,dt);
  if(respawns.length&&respawns[0]<elapsed&&spawn(true))respawns.shift();
