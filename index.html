@@ -4310,7 +4310,7 @@ function height(x,z){
 }
 const player=group(),body=group(player,0,.72),face=group(body);
 const peach=matte(0xffbfa3),pink=matte(0xfa4475),nose=matte(0xff7586),ink=matte(0x29222b);
-ink.roughness=.46;
+ink.roughness=.37;
 for(let m of [peach,pink,nose]){
  m.roughness=.68;
  m.onBeforeCompile=s=>{s.fragmentShader=s.fragmentShader.replace('#include <opaque_fragment>',`
@@ -4323,6 +4323,13 @@ function blend(a,b,k){let t=max(k-abs(a-b),0);return min(a,b)-t*t/(4*k)}
 function skin(x,y,z){
  let front=max(0,z),u=z+.32*front*front*(y+.14),v=y+.13*front**3+.03*z-.04*min(0,y);
  let core=(sqrt((x/.577)**2+(v/.554)**2+abs(u/.972)**2.84)-1)*.55;
+ // Continuous round brow, cheeks and chin, with a broad lower arc.
+ if(z>.15){
+ let brow=(sqrt((x/.499)**2+((y+.021)/.517)**2+((z-.521)/.457)**2)-1)*.45;
+ let cheek=(Math.pow(Math.pow(abs(x/.474),2.36)+Math.pow(abs((y+.202)/.316),2.36)+Math.pow(abs((z-.627)/.337),2.36),1/2.36)-1)*.33;
+ core=blend(core,brow,.096);
+ core=blend(core,cheek,.083)
+ }
  if(y>-.07)return core;
  let q=hypot(abs(x)-.274,z-(z>0?.515:-.544))-.128-.036*(y+.57)+max(0,y+.45)**2*1.26;
  let r=abs(y+.462)-.272;
@@ -4360,13 +4367,17 @@ function sculpt(field,N,step,offset){
  let g=new T.BufferGeometry();
  g.setAttribute('position',new T.Float32BufferAttribute(pts,3));g.setAttribute('normal',new T.Float32BufferAttribute(norm,3));g.setIndex(tri);return g
 }
-const skinGeo=sculpt(skin,[67,73,103],.02,[-.66,-.801,-1.02]);
+const skinGeo=sculpt(skin,[67,73,111],.02,[-.66,-.801,-1.02]);
 const hide=mesh(body,skinGeo,peach),rest=skinGeo.attributes.position.array.slice(),baseNormals=skinGeo.attributes.normal.array.slice();
 hide.frustumCulled=false;
 // Bake soft occlusion at the ear folds, muzzle and leg roots.
-const tint=[];
+const tint=[],legWeights=new Float32Array(rest.length/3);
 for(let i=0;i<rest.length;i+=3){
  let x=abs(rest[i]),y=rest[i+1],z=rest[i+2];
+ // Fade each leg to zero before the sagittal and transverse midlines.
+ let radius=hypot(x-.274,z-(z>0?.515:-.544));
+ legWeights[i/3]=T.MathUtils.smoothstep(-y,.365,.728)*
+   (1-T.MathUtils.smoothstep(radius,.113,.273))*T.MathUtils.smoothstep(x,.071,.166);
  let shade=.16*Math.exp(-((x-.34)**2+(y-.31)**2+(z-.58)**2)/.033)
  +.15*Math.exp(-(x*x+(y+.165)**2+(z-.98)**2)/.035)
  +.16*T.MathUtils.smoothstep(-y,.3,.52)*(1-T.MathUtils.smoothstep(-y,.52,.71));
@@ -4377,17 +4388,19 @@ hide.material=peach.clone();hide.material.onBeforeCompile=peach.onBeforeCompile;
 let eyes=[],ears=[];
 function faceZ(x,y){let a=.45,b=1.1;for(let j=0;j<22;j++){let z=(a+b)/2;if(skin(x,y,z)>0)b=z;else a=z}return a}
 for(let side of [-1,1]){
- let x=side*.216,y=.002,z=faceZ(x,y);
- let eye=group(face,x,y,z+.003);
+ let x=side*.215,y=.002,z=faceZ(x,y);
+ let eye=group(face,x,y,z);
  eye.quaternion.setFromUnitVectors(new V(0,0,1),new V(skin(x+.001,y,z)-skin(x-.001,y,z),skin(x,y+.001,z)-skin(x,y-.001,z),skin(x,y,z+.001)-skin(x,y,z-.001)).normalize());
- ball(eye,ink,0,0,0,.053,.063,.019);eyes.push(eye);
- let ear=group(face,side*.339,.312,.574);ears.push(ear);
+ // Recess each round bead along the surface normal, leaving a domed eye.
+ eye.position.addScaledVector(new V(0,0,1).applyQuaternion(eye.quaternion),-.012);
+ ball(eye,ink,0,0,0,.053,.057,.053);eyes.push(eye);
+ let ear=group(face,side*.351,.33,.612);ears.push(ear);
  ear.rotation.order='YXZ';ear.rotation.y=side*.74;ear.rotation.x=-.62;ear.rotation.z=-side*.16;
  ball(ear,peach,0,.016,-.006,.158,.167,.064);
  let arc=[];for(let i=0;i<=18;i++){let a=i/18*PI;arc.push([.153*cos(a),.078-.225*sin(a),.007+.024*sin(a)])}
  tube(ear,pink,arc,.032)
 }
-let muzzle=group(face,0,-.159,.973);
+let muzzle=group(face,0,-.159,1.008);
 // Rounded oval snout with two inset nostril cavities.
 let snout=sculpt((x,y,z)=>{
  let a=(sqrt((x/.19)**2+(y/.124)**2+abs(z/.078)**3)-1)*.099;
@@ -4398,19 +4411,19 @@ mesh(muzzle,snout,nose);
 for(let s of [-1,1])ball(muzzle,ink,.064*s,0,.047,.032,.052,.015);
 let tail=group(body,0,.341,-.712);
 tube(tail,peach,[[0,0,0],[.01,.089,-.098],[.078,.14,-.183],[.093,.085,-.248],[.035,-.002,-.278],[-.045,-.039,-.216],[-.06,.019,-.155],[-.028,.121,-.15],[.028,.193,-.211]],.032);
-let mouth=group(face,0,-.31,1.039);
+let mouth=group(face,0,-.31,1.066);
 let bend=0,turnRate=0;
 function poseSkin(bob){
  let xyz=skinGeo.attributes.position.array,norm=skinGeo.attributes.normal.array;
  face.rotation.y=bend;
  let lift=cos(phase),twist=turnRate/10;
  for(let i=0;i<rest.length;i+=3){
- let x=rest[i],y=rest[i+1],z=rest[i+2],leg=T.MathUtils.smoothstep(-y,.285,.71);
+ let x=rest[i],y=rest[i+1],z=rest[i+2],leg=legWeights[i/3];
  let ang=bend*T.MathUtils.smoothstep(z,-.27,.53)*(1-leg),c=cos(ang),s=sin(ang);
  let dir=x*z>0?1:-1,step=leg*stride*dir,raise=max(0,lift*dir)*stride;
- xyz[i]=x*c+z*s+step*bob*twist*.12+leg*x*raise*.095;
- xyz[i+1]=y+leg*raise*.126;
- xyz[i+2]=z*c-x*s+step*bob*(.162-.069*abs(twist));
+ xyz[i]=x*c+z*s+step*bob*twist*.077+leg*x*raise*.095;
+ xyz[i+1]=y+leg*raise*.093;
+ xyz[i+2]=z*c-x*s+step*bob*(.128-.05*abs(twist));
  norm[i]=baseNormals[i]*c+baseNormals[i+2]*s;
  norm[i+2]=baseNormals[i+2]*c-baseNormals[i]*s
  }
@@ -4796,7 +4809,8 @@ function move(dt){
  poseSkin(bob);
  tail.rotation.order='YXZ';tail.rotation.y=.04;tail.rotation.z=sin(elapsed*5+phase)*.22;tail.rotation.x=.066+stride*bob*.17;
  for(let ear of ears)ear.rotation.x=-.62+.11*stride*sin(phase*2-.7)+.045*s;
- for(let eye of eyes)eye.scale.y=pull>.44||bite>.69?.1:clamp(abs((elapsed+1)%4.1-2)*13,.085,1);
+ let openness=pull>.44||bite>.69?.1:clamp(abs((elapsed+1)%4.1-2)*13,.085,1);
+ for(let eye of eyes)eye.scale.set(1,openness,.34+.66*openness);
  muzzle.position.y=-.157+.027*bite;mouth.position.y=-.308+.046*bite;
 }
 function update(dt){
