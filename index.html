@@ -4404,11 +4404,13 @@ for(let side of [-1,1]){
  // Recess each round bead along the surface normal, leaving a domed eye.
  eye.position.addScaledVector(new V(0,0,1).applyQuaternion(eye.quaternion),-.012);
  ball(eye,ink,0,0,0,.053,.057,.053);eyes.push(eye);
- let ear=group(face,side*.348,.333,.64);ears.push(ear);
+ let ear=group(face,side*.348,.333,.64);
  ear.rotation.order='YXZ';ear.rotation.y=side*.74;ear.rotation.x=-.62;ear.rotation.z=-side*.16;
- ball(ear,peach,0,.016,-.006,.158,.167,.064);
+ let hinge=group(ear,0,.113,0),flap=group(hinge,0,-.113,0);
+ ears.push({side,hinge,flap:spring(26+1.1*side,.36),sway:spring(20,.49)});
+ ball(flap,peach,0,.016,-.006,.158,.167,.064);
  let arc=[];for(let i=0;i<=18;i++){let a=i/18*PI;arc.push([.153*cos(a),.078-.225*sin(a),.007+.024*sin(a)])}
- tube(ear,pink,arc,.032)
+ tube(flap,pink,arc,.032)
 }
 let muzzle=group(face,0,-.159,faceZ(0,-.159)+.011);
 // Rounded oval snout with two inset nostril cavities.
@@ -4593,12 +4595,13 @@ let roots=[],held=null,focus=null,pulling=null,pull=0,chew=0,bite=0,kick=0,hint=
 function plant(x,z){
  let g=group(),root=mesh(g,rootGeo,orange);g.position.set(x,height(x,z)-.035,z);
  for(let [y,r] of [[.126, .125],[-.04,.102],[-.197,.073]]){let o=mesh(g,stripe,stripeMat,0,y);o.rotation.x=PI/2+.035;o.scale.setScalar(r)}
+ let leaves=group(g,0,.25);
  for(let i=0;i<7;i++){
- let a=i*2.4,b=group(g,0,.25);b.rotation.order='YXZ';b.rotation.y=a;b.rotation.z=i?.45+sin(i)*.25:0;
+ let a=i*2.4,b=group(leaves);b.rotation.order='YXZ';b.rotation.y=a;b.rotation.z=i?.45+sin(i)*.25:0;
  ball(b,leafM[i%3],0,.21,0,.074,range(.184,.27),.045,leafGeo)
  }
  g.rotation.y=range(0,tau);
- let obj={g,x,z,state:'rooted',left:4};roots.push(obj);return obj
+ let obj={g,leaves,x,z,state:'rooted',left:4};roots.push(obj);return obj
 }
 function spawn(outside=false){
  for(let i=0;i<80;i++){
@@ -4639,8 +4642,110 @@ function burst(p,c,count){
  particles.push({m,v:new V(range(-1,1),range(.55,2),range(-1,1)),life:range(.24,.49)})
  }
 }
+// Local damped hinges. Units are radians, seconds and world units.
+function spring(frequency,damping){
+ return {x:0,v:0,step(target,dt,limit){
+  let count=Math.ceil(dt*160);
+  for(let i=0;i<count;i++){
+   let h=dt/count;
+   this.v+=((target-this.x)*frequency**2-2*damping*frequency*this.v)*h;
+   this.x+=this.v*h;
+   if(abs(this.x)>limit){this.x=clamp(this.x,-limit,limit);this.v*=.18}
+  }
+  return this.x
+ }}
+}
+const gripSwing=spring(19,.41),gripPitch=spring(23,.39),gripRoll=spring(24,.42);
+const travelVelocity=new V(),previousPosition=new V();
+let lastSpeed=0,lastTurn=0;
+function secondaryMotion(dt,bob){
+ if(dt<=0)return;
+ travelVelocity.subVectors(player.position,previousPosition).divideScalar(dt);travelVelocity.y=0;
+ let speed=min(7,travelVelocity.length()),accel=clamp(speed-lastSpeed,-7,7);
+ let steer=turnRate-lastTurn;
+ lastSpeed=speed;lastTurn=turnRate;
+ // Body heave drives both ears. A lateral turn loads the outer ear more.
+ let bounce=stride*(.15*cos(phase*2)+.068*bob);
+ for(let e of ears){
+  let side=e.side;
+  e.flap.v+=accel*.56+side*steer*.16;
+  e.sway.v-=steer*.19;
+  let flap=e.flap.step(-.052+bounce+.085*stride+side*(.014*turnRate+.052*stride*bob)+.13*kick+.06*bite,dt,.39);
+  e.hinge.rotation.x=-flap-.052;
+  e.hinge.rotation.z=e.sway.step(-turnRate*.018+side*.035*stride*bob,dt,.23)
+ }
+ if(!held)return;
+ gripSwing.v-=steer*.38;
+ gripPitch.v+=accel*.47;
+ let g=held.g,weight=held.left*.25;
+ // Keep the bite point seated while the two ends swing around it.
+ g.rotation.order='YXZ';
+ g.rotation.y=gripSwing.step(-turnRate*.021,dt,.32);
+ g.rotation.x=gripPitch.step(stride*.17*cos(2*phase)+kick*.16,dt,.36);
+ g.rotation.z=-PI/2+gripRoll.step(-.048*weight+.11*stride*bob-.011*turnRate,dt,.24);
+ held.leaves.rotation.x=-g.rotation.x*.88;
+ held.leaves.rotation.z=-gripRoll.x*.65
+}
+const upAxis=new V(0,1,0);
 function fly(o,p,v){
- scene.attach(o.g);o.g.position.copy(p);o.v=v;o.state='flying';o.g.rotation.set(.4,heading+PI/2,1.38);
+ let released=o.state==='held',g=o.g;
+ g.getWorldQuaternion(gOrientation);
+ scene.add(g);g.position.copy(p);g.quaternion.copy(gOrientation);g.scale.set(1,o.left/4,1);
+ g.visible=true;o.v=v;o.state='flying';o.age=o.quiet=o.hits=0;
+ o.leaves.rotation.set(0,0,0);
+ let axis=upAxis.clone().applyQuaternion(g.quaternion);
+ o.spin=released?axis.multiplyScalar(-5.3).add(new V(.7,turnRate*.28+1.1,.4)):
+   new V(cos(heading)*3.36,1.3,-sin(heading)*3.36);
+ o.near=obstacles.filter(a=>hypot(a.x-p.x,a.z-p.z)<14)
+}
+const gOrientation=new T.Quaternion();
+const axisY=new V(),arm=new V(),normal=new V(),contactV=new V(),deltaQ=new T.Quaternion(),unitSpin=new V();
+const samples=[[-.405,.018],[-.235,.062],[-.065,.098],[.085,.121],[.18,.132],[.245,.104]];
+function carrotStep(o,h){
+ let {g,v,spin}=o,p=g.position,q=g.quaternion,scale=g.scale.y;
+ o.age+=h;v.y-=9.81*h;p.addScaledVector(v,h);
+ let angular=spin.length();
+ if(angular>.0001)q.premultiply(deltaQ.setFromAxisAngle(unitSpin.copy(spin).divideScalar(angular),angular*h)).normalize();
+ axisY.copy(upAxis).applyQuaternion(q);
+ // A tapered collision hull tests the tip, shaft, and shoulders independently.
+ let depth=-Infinity,offset=0,gx=0,gz=0;
+ for(let [along,r] of samples){
+  let k=along*scale,x=p.x+axisY.x*k,z=p.z+axisY.z*k;
+  let penetration=height(x,z)+r+.009-p.y-axisY.y*k;
+  if(penetration>depth){depth=penetration;gx=x;gz=z;offset=k}
+ }
+ for(let a of o.near){
+  let dx=p.x-a.x,dz=p.z-a.z,r=a.r+.135+abs(axisY.x*dx+axisY.z*dz)*.21*scale;
+  if(dx*dx+dz*dz>=r*r||p.y>height(a.x,a.z)+a.h+.14)continue;
+  normal.set(dx,0,dz).normalize();p.addScaledVector(normal,r-hypot(dx,dz));
+  v.addScaledVector(normal,-1.34*min(0,v.dot(normal)));spin.y*=.63
+ }
+ if(depth<-.001){o.quiet=0;return}
+ normal.set(height(gx-.035,gz)-height(gx+.035,gz),.07,height(gx,gz-.035)-height(gx,gz+.035)).normalize();
+ p.addScaledVector(normal,max(0,depth)*normal.y);
+ arm.copy(axisY).multiplyScalar(offset);
+ let vn=contactV.crossVectors(spin,arm).add(v).dot(normal);
+ if(vn<0){
+  let invI=1/(.009+.036*scale*scale);
+  let lever=contactV.crossVectors(arm,normal);
+  let impulse=-(vn<-.92?1.31:1)*vn/(1+lever.lengthSq()*invI);
+  v.addScaledVector(normal,impulse);spin.addScaledVector(lever,impulse*invI);
+  if(vn<-.92){o.hits++;sound(350+90*o.hits,0,.095,true,min(.09,-vn*.018))}
+ }
+ // Grass dissipates tangential speed. Rolling around the long axis fades on slopes.
+ let tangent=contactV.copy(v).addScaledVector(normal,-v.dot(normal));
+ v.addScaledVector(tangent,-min(1,(5.7+min(3,o.age*2.4))*h/max(.001,tangent.length())));
+ let rolling=(normal.z*v.x-normal.x*v.z)*axisY.y+(normal.y*v.z-normal.z*v.y)*axisY.x+(normal.x*v.y-normal.y*v.x)*axisY.z;
+ spin.multiplyScalar(Math.exp(-6*h));
+ spin.addScaledVector(axisY,(rolling/.125-spin.dot(axisY))*(1-Math.exp(-17*h)));
+ if(v.lengthSq()<.013&&spin.lengthSq()<.66)o.quiet+=h;else o.quiet=0;
+ if(o.quiet>.085||o.age>3.2){
+  o.state='loose';v.setScalar(0);spin.setScalar(0);o.near=null
+ }
+}
+function updateFlight(o,dt){
+ let count=Math.ceil(dt*120);
+ for(let i=0;i<count&&o.state==='flying';i++)carrotStep(o,dt/count)
 }
 function forward(){return new V(sin(heading),0,cos(heading))}
 function release(){
@@ -4652,15 +4757,17 @@ function release(){
 }
 function pickup(o){
  outline(o,false);focus=null;
- held=o;o.state='held';mouth.add(o.g);o.g.position.set(0,0,0);o.g.rotation.set(0,0,-PI/2);hint=3.6;sound(460,760,.11)
+ for(let spring of [gripSwing,gripPitch,gripRoll])spring.v=spring.x=0;
+ gripRoll.v=2.7;gripPitch.v=-2;
+ held=o;o.leaves.rotation.set(0,0,0);o.state='held';mouth.add(o.g);o.g.position.set(0,0,0);o.g.rotation.set(0,0,-PI/2);hint=3.6;sound(460,760,.11)
 }
 function drop(){
  if(!held)return;
- fly(held,held.g.getWorldPosition(new V()),forward().multiplyScalar(2.85).setY(1.7));
+ fly(held,held.g.getWorldPosition(new V()),forward().multiplyScalar(2.13).addScaledVector(travelVelocity,.47).setY(1.68));
  held=null;down=false;chew=hint=0;kick=.48;sound(420,180,.16)
 }
 function eat(){
- bite=1;held.left--;chew=0;
+ gripRoll.v+=2.3;gripPitch.v-=2.9;bite=1;held.left--;chew=0;
  burst(mouth.getWorldPosition(new V()),0xff8531,7);sound(3900,0,.15,true,.17);sound(230,92,.105);
  if(!held.left){mouth.remove(held.g);roots.splice(roots.indexOf(held),1);held=null;down=false;hint=0;return}
  held.g.scale.y=.25*held.left
@@ -4696,6 +4803,10 @@ function select(){
  let best=null,score=Infinity;
  for(let o of roots){
  if(o===held||o.state==='flying')continue;
+ if(o.state==='rooted'&&o.g.visible){
+  let breeze=sin(elapsed*2.1+o.x*.94+o.z*.45);
+  o.leaves.rotation.z=.09*breeze+(o===pulling?.15*pull*sin(elapsed*42):0);
+ }
  let p=o.g.position,d=p.distanceToSquared(player.position);
  o.g.visible=d<33**2&&frustum.intersectsSphere(cull.set(p,1));
  if(d>2.75**2||held)continue;
@@ -4773,6 +4884,7 @@ function hud(){
  if($('tip').innerHTML!==tip)$('tip').innerHTML=tip
 }
 function move(dt){
+ previousPosition.copy(player.position);
  let input=k=>+keys.has('Key'+k),u=input('D')-input('A'),v=input('W')-input('S');
  let speed=keys.has('ShiftLeft')||keys.has('ShiftRight')?6.8:2.94;
  let moving=(u||v)&&!pulling;
@@ -4818,7 +4930,7 @@ function move(dt){
  body.scale.set(1+.04*bite,1+.009*s-.044*pull,1+.035*pull);
  poseSkin(bob);
  tail.rotation.order='YXZ';tail.rotation.y=.04;tail.rotation.z=sin(elapsed*5+phase)*.22;tail.rotation.x=.066+stride*bob*.17;
- for(let ear of ears)ear.rotation.x=-.62+.11*stride*sin(phase*2-.7)+.045*s;
+ secondaryMotion(dt,bob);
  let openness=pull>.44||bite>.69?.1:clamp(abs((elapsed+1)%4.1-2)*13,.085,1);
  for(let eye of eyes)eye.scale.set(1,openness,.34+.66*openness);
  muzzle.position.y=-.157+.027*bite;mouth.position.y=-.308+.046*bite;
@@ -4831,11 +4943,7 @@ function update(dt){
  if(pull>=1)release()
  }
  if(held&&down){chew+=dt;if(chew>=.395)eat()}else chew=0;
- for(let o of roots)if(o.state==='flying'){
- let p=o.g.position;p.addScaledVector(o.v,dt);o.v.y-=10.3*dt;o.g.rotation.z+=dt*.59;
- let y=height(p.x,p.z)+.143;
- if(p.y<=y&&o.v.y<0){p.y=y;o.g.rotation.set(0,heading+.78,PI/2);o.state='loose';sound(370,0,.14,true)}
- }
+ for(let o of roots)if(o.state==='flying')updateFlight(o,dt);
  if(respawns.length&&respawns[0]<elapsed&&spawn(true))respawns.shift();
  for(let i=particles.length-1;i>=0;i--){
  let a=particles[i];a.v.y-=8*dt;a.m.position.addScaledVector(a.v,dt);a.life-=dt;
