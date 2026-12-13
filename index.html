@@ -4422,7 +4422,10 @@ let snout=sculpt((x,y,z)=>{
 mesh(muzzle,snout,nose);
 for(let s of [-1,1])ball(muzzle,ink,.064*s,0,.047,.032,.052,.015);
 let tail=group(body,0,.312,-.695);
-tube(tail,peach,[[0,0,0],[.01,.089,-.098],[.078,.14,-.183],[.093,.085,-.248],[.035,-.002,-.278],[-.045,-.039,-.216],[-.06,.019,-.155],[-.028,.121,-.15],[.028,.193,-.211]],.032);
+// The crossing overlaps by design. Rotate the entire curl around its root.
+tail.rotation.order='YXZ';
+const tailBounce=spring(21,.48);
+tube(tail,peach,[[0,0,0],[.01,.105,-.125],[.078,.14,-.183],[.093,.085,-.248],[.035,-.002,-.278],[-.045,-.039,-.216],[-.06,.019,-.155],[-.028,.115,-.146],[.028,.193,-.211]],.032);
 let mouth=group(face,0,-.31,faceZ(0,-.31)+.091);
 let bend=0,turnRate=0;
 function poseSkin(bob){
@@ -4588,20 +4591,56 @@ function grassAround(x,z){
 }
 
 // Carrot states: rooted -> flying -> loose -> held. Each keeps its own portions.
-const rootGeo=new T.LatheGeometry([[.004,-.44],[.037,-.34],[.098,-.06],[.128,.17],[.119,.24],[.08,.276],[.002,.282]].map(p=>new T.Vector2(...p)),20);
-const leafGeo=new T.OctahedronGeometry(1),orange=matte(0xff7316),leafM=[0x338632,0x6abb26,0x9bd732].map(matte);
+// Each bite removes a third of the orange body measured from the tip.
+// All three meshes share the same outer profile and an unscaled leafy crown.
+const rootProfile=[[0,-.44],[.037,-.34],[.098,-.06],[.128,.17],[.119,.24],[.08,.276],[0,.282]];
+function portion(bites){
+ const cut=mix(-.44,.282,bites/3),center=.5*(cut+.282);
+ const outer=rootProfile.filter(([,y])=>y>cut);
+ const [r1,y1]=outer[0],[r0,y0]=rootProfile[rootProfile.length-outer.length-1];
+ const radius=mix(r0,r1,(cut-y0)/(y1-y0));
+ const rings=bites?[[0,cut+.027],[radius*.46,cut+.022],[radius*.82,cut+.008],[radius,cut],
+  [radius+.005,cut+.041],...outer]:rootProfile;
+ const geo=new T.LatheGeometry(rings.map(([r,y])=>new T.Vector2(r,y-center)),bites?40:24);
+ const pos=geo.attributes.position,colors=[];
+ for(let i=0;i<pos.count;i++){
+  let ring=i%rings.length,a=floor(i/rings.length)*tau/40;
+  if(bites&&ring<4){
+   let scallop=.012*cos(5*a)+.006*sin(3*a)+.005*cos(8*a);
+   pos.setY(i,pos.getY(i)+scallop*ring/3)
+  }
+  colors.push(...color(!bites||ring>3?0xff7316:ring===3?0xff9134:ring===2?0xffc05a:0xffa634).toArray())
+ }
+ geo.setAttribute('color',new T.Float32BufferAttribute(colors,3));geo.computeVertexNormals();
+ const contacts=[[-.405,.018],[-.235,.062],[-.065,.098],[.085,.121],[.18,.132],[.245,.104]]
+  .filter(([y])=>y>cut).map(([y,r])=>[y-center,r]);
+ if(bites)contacts.unshift([cut+.022-center,radius]);
+ return {geo,cut,center,contacts,fraction:1-bites/3}
+}
+const portions=[0,1,2].map(portion),biteTime=.395;
+function showPortion(o){
+ const {geo,cut,center}=portions[o.bites];
+ o.root.geometry=geo;
+ if(o.rootOutline)o.rootOutline.geometry=geo;
+ for(let band of o.bands){
+  band.visible=band.userData.y>cut+.022;
+  band.position.y=band.userData.y-center
+ }
+ o.leaves.position.y=.25-center
+}
+const leafGeo=new T.OctahedronGeometry(1),orange=new T.MeshStandardMaterial({vertexColors:true,roughness:.87}),leafM=[0x338632,0x6abb26,0x9bd732].map(matte);
 const stripe=new T.TorusGeometry(1,.039,5,24),stripeMat=matte(0xe9590c);
 let roots=[],held=null,focus=null,pulling=null,pull=0,chew=0,bite=0,kick=0,hint=0,respawns=[];
 function plant(x,z){
- let g=group(),root=mesh(g,rootGeo,orange);g.position.set(x,height(x,z)-.035,z);
- for(let [y,r] of [[.126, .125],[-.04,.102],[-.197,.073]]){let o=mesh(g,stripe,stripeMat,0,y);o.rotation.x=PI/2+.035;o.scale.setScalar(r)}
+ let g=group(),bands=[],root=mesh(g,portions[0].geo,orange);g.position.set(x,height(x,z)-.035+portions[0].center,z);
+ for(let [y,r] of [[.126, .125],[-.04,.102],[-.197,.073]]){let o=mesh(g,stripe,stripeMat,0,y);o.rotation.x=PI/2+.035;o.scale.setScalar(r);o.userData.y=y;bands.push(o)}
  let leaves=group(g,0,.25);
  for(let i=0;i<7;i++){
  let a=i*2.4,b=group(leaves);b.rotation.order='YXZ';b.rotation.y=a;b.rotation.z=i?.45+sin(i)*.25:0;
  ball(b,leafM[i%3],0,.21,0,.074,range(.184,.27),.045,leafGeo)
  }
  g.rotation.y=range(0,tau);
- let obj={g,leaves,x,z,state:'rooted',left:4};roots.push(obj);return obj
+ let obj={g,root,bands,leaves,x,z,state:'rooted',bites:0};showPortion(obj);roots.push(obj);return obj
 }
 function spawn(outside=false){
  for(let i=0;i<80;i++){
@@ -4620,7 +4659,7 @@ function outline(o,on){
  if(!o)return;
  if(!o.lines&&on){
  o.lines=[];let parts=[];o.g.traverse(m=>{if(m.isMesh&&m.geometry!==stripe)parts.push(m)});
- for(let m of parts){let l=new T.Mesh(m.geometry,outlineMat);l.scale.set(1.23,1.095,1.23);m.add(l);o.lines.push(l)}
+ for(let m of parts){let l=new T.Mesh(m.geometry,outlineMat);l.scale.set(1.23,1.095,1.23);m.add(l);if(m===o.root)o.rootOutline=l;o.lines.push(l)}
  }
  if(o.lines)for(let l of o.lines)l.visible=on
 }
@@ -4674,15 +4713,24 @@ function secondaryMotion(dt,bob){
   e.hinge.rotation.x=-flap-.052;
   e.hinge.rotation.z=e.sway.step(-turnRate*.018+side*.035*stride*bob,dt,.23)
  }
+ // The loop has no independent joints or stretch, even during a sprint.
+ tailBounce.v+=accel*.45;
+ let gait=clamp(speed/6.8);
+ let drive=stride*(.10+.155*gait)*bob+.1*kick-.062*pull;
+ tail.rotation.x=.066+tailBounce.step(drive,dt,.39);
+ tail.rotation.y=.04+.052*sin(elapsed*3.4+phase)-.009*turnRate;
  if(!held)return;
  gripSwing.v-=steer*.38;
  gripPitch.v+=accel*.47;
- let g=held.g,weight=held.left*.25;
+ let g=held.g,weight=portions[held.bites].fraction;
  // Keep the bite point seated while the two ends swing around it.
  g.rotation.order='YXZ';
  g.rotation.y=gripSwing.step(-turnRate*.021,dt,.32);
  g.rotation.x=gripPitch.step(stride*.17*cos(2*phase)+kick*.16,dt,.36);
  g.rotation.z=-PI/2+gripRoll.step(-.048*weight+.11*stride*bob-.011*turnRate,dt,.24);
+ // Feed the next portion into the mouth without changing its proportions.
+ let feed=held.bites===0?.12:0;
+ g.position.set(0,feed*T.MathUtils.smoothstep(chew/biteTime,0,.86),0).applyQuaternion(g.quaternion);
  held.leaves.rotation.x=-g.rotation.x*.88;
  held.leaves.rotation.z=-gripRoll.x*.65
 }
@@ -4690,27 +4738,30 @@ const upAxis=new V(0,1,0);
 function fly(o,p,v){
  let released=o.state==='held',g=o.g;
  g.getWorldQuaternion(gOrientation);
- scene.add(g);g.position.copy(p);g.quaternion.copy(gOrientation);g.scale.set(1,o.left/4,1);
+ scene.add(g);g.position.copy(p);g.quaternion.copy(gOrientation);
  g.visible=true;o.v=v;o.state='flying';o.age=o.quiet=o.hits=0;
  o.leaves.rotation.set(0,0,0);
  let axis=upAxis.clone().applyQuaternion(g.quaternion);
  o.spin=released?axis.multiplyScalar(-5.3).add(new V(.7,turnRate*.28+1.1,.4)):
    new V(cos(heading)*3.36,1.3,-sin(heading)*3.36);
- o.near=obstacles.filter(a=>hypot(a.x-p.x,a.z-p.z)<14)
+ o.near=obstacles.filter(a=>hypot(a.x-p.x,a.z-p.z)<20)
 }
 const gOrientation=new T.Quaternion();
 const axisY=new V(),arm=new V(),normal=new V(),contactV=new V(),deltaQ=new T.Quaternion(),unitSpin=new V();
-const samples=[[-.405,.018],[-.235,.062],[-.065,.098],[.085,.121],[.18,.132],[.245,.104]];
+
 function carrotStep(o,h){
- let {g,v,spin}=o,p=g.position,q=g.quaternion,scale=g.scale.y;
+ let {g,v,spin}=o,p=g.position,q=g.quaternion;
+ const {fraction:scale,contacts}=portions[o.bites];
  o.age+=h;v.y-=9.81*h;p.addScaledVector(v,h);
+ if(abs(p.x)>149){p.x=clamp(p.x,-149,149);v.x*=-.25}
+ if(abs(p.z)>149){p.z=clamp(p.z,-149,149);v.z*=-.25}
  let angular=spin.length();
  if(angular>.0001)q.premultiply(deltaQ.setFromAxisAngle(unitSpin.copy(spin).divideScalar(angular),angular*h)).normalize();
  axisY.copy(upAxis).applyQuaternion(q);
  // A tapered collision hull tests the tip, shaft, and shoulders independently.
  let depth=-Infinity,offset=0,gx=0,gz=0;
- for(let [along,r] of samples){
-  let k=along*scale,x=p.x+axisY.x*k,z=p.z+axisY.z*k;
+ for(let [k,r] of contacts){
+  let x=p.x+axisY.x*k,z=p.z+axisY.z*k;
   let penetration=height(x,z)+r+.009-p.y-axisY.y*k;
   if(penetration>depth){depth=penetration;gx=x;gz=z;offset=k}
  }
@@ -4759,21 +4810,26 @@ function pickup(o){
  outline(o,false);focus=null;
  for(let spring of [gripSwing,gripPitch,gripRoll])spring.v=spring.x=0;
  gripRoll.v=2.7;gripPitch.v=-2;
- held=o;o.leaves.rotation.set(0,0,0);o.state='held';mouth.add(o.g);o.g.position.set(0,0,0);o.g.rotation.set(0,0,-PI/2);hint=3.6;sound(460,760,.11)
+ held=o;o.g.visible=true;o.leaves.rotation.set(0,0,0);o.state='held';mouth.add(o.g);o.g.position.set(0,0,0);o.g.rotation.set(0,0,-PI/2);hint=3.6;sound(460,760,.11)
 }
-function drop(){
+let chargeStart=null;
+function throwPower(){
+ return chargeStart===null?0:clamp((performance.now()-chargeStart-120)/880)
+}
+function drop(power=0){
  if(!held)return;
- fly(held,held.g.getWorldPosition(new V()),forward().multiplyScalar(2.13).addScaledVector(travelVelocity,.47).setY(1.68));
- held=null;down=false;chew=hint=0;kick=.48;sound(420,180,.16)
+ fly(held,held.g.getWorldPosition(new V()),forward().multiplyScalar(mix(2.13,7.5,power)).addScaledVector(travelVelocity,.47).setY(mix(1.68,4.3,power)));
+ held.spin.multiplyScalar(1+.7*power);
+ held=null;down=false;chew=hint=0;kick=.48+.42*power;sound(420+220*power,180,.16+.09*power)
 }
 function eat(){
- gripRoll.v+=2.3;gripPitch.v-=2.9;bite=1;held.left--;chew=0;
+ gripRoll.v+=2.3;gripPitch.v-=2.9;bite=1;held.bites++;chew=0;
  burst(mouth.getWorldPosition(new V()),0xff8531,7);sound(3900,0,.15,true,.17);sound(230,92,.105);
- if(!held.left){mouth.remove(held.g);roots.splice(roots.indexOf(held),1);held=null;down=false;hint=0;return}
- held.g.scale.y=.25*held.left
+ if(held.bites===portions.length){mouth.remove(held.g);roots.splice(roots.indexOf(held),1);held=null;down=false;hint=0;return}
+ showPortion(held);held.g.position.set(0,0,0)
 }
 document.addEventListener('pointerlockerror',()=>{$('guide').innerHTML='按住右键拖动视角';$('guide').style.opacity=1;setTimeout(()=>{$('guide').style.opacity=0},4000)});
-function cancel(){if(pulling)pulling.g.position.y=height(pulling.x,pulling.z)-.035;if(pulling)pulling.g.rotation.z=0;pulling=null;pull=0}
+function cancel(){if(pulling)pulling.g.position.y=height(pulling.x,pulling.z)-.035+portions[0].center;if(pulling)pulling.g.rotation.z=0;pulling=null;pull=0}
 let yaw=.555,pitch=.143,distance=4.04,heading=0,elapsed=0,phase=0,stride=0;
 const cull=new T.Sphere(),frustum=new T.Frustum(),aimPoint=new V(),vp=new T.Matrix4();
 let cameraArm=distance;
@@ -4822,7 +4878,7 @@ function ready(){
  active=true;$('guide').style.opacity=0;
  if(!audio&&window.AudioContext)audio=new AudioContext();audio?.resume()
 }
-function reset(){keys.clear();down=drag=false;lastCursor=null;cancel()}
+function reset(){chargeStart=null;keys.clear();down=drag=false;lastCursor=null;cancel()}
 const canvas=renderer.domElement;
 const instructions='<kbd>点击画面</kbd> 自由视角　<kbd>WASD</kbd> 移动　<kbd>Shift</kbd> 疾跑　滚轮缩放　<kbd>F1</kbd> 隐藏';
 $('guide').innerHTML=instructions;
@@ -4830,11 +4886,11 @@ document.addEventListener('pointerlockchange',()=>{locked=document.pointerLockEl
 canvas.onmousedown=e=>{
  ready();
  if(!locked){
- if(e.button===0&&held){down=true;return}
+ if(e.button===0&&held){down=chargeStart===null;return}
  if(e.button===0){try{canvas.requestPointerLock({unadjustedMovement:true})?.catch(err=>{if(err.name==='NotSupportedError')canvas.requestPointerLock()?.catch(()=>{})})}catch{}}
  lastCursor={x:e.clientX,y:e.clientY};drag=true;return
  }
- if(e.button===0&&held)down=true
+ if(e.button===0&&held&&chargeStart===null)down=true
 };
 canvas.oncontextmenu=e=>e.preventDefault();
 window.addEventListener('mouseup',e=>{drag=false;if(e.button===0)down=false});
@@ -4856,31 +4912,35 @@ window.addEventListener('keydown',e=>{
  if(e.code==='F1'){e.preventDefault();if(!e.repeat)$('hud').hidden=!$('hud').hidden;return}
  if(e.repeat)return;
  keys.add(e.code);
- if(e.code==='KeyQ')drop();
+ if(e.code==='Escape')chargeStart=null;
+ if(e.code==='KeyQ'&&held){chargeStart=performance.now();down=false;chew=0}
  if(e.code==='KeyE'&&focus&&!held){
  if(!active)ready();
  if(focus.state==='loose')pickup(focus);
  else if(focus.state==='rooted'){pulling=focus;sound(640,0,.36,true)}
  }
 });
-window.addEventListener('keyup',e=>{keys.delete(e.code);if(e.code==='KeyE')cancel()});
+window.addEventListener('keyup',e=>{keys.delete(e.code);
+ if(e.code==='KeyQ'&&chargeStart!==null){let power=throwPower();chargeStart=null;drop(power)}
+ if(e.code==='KeyE')cancel()});
 window.addEventListener('blur',reset);
 function hud(){
  if(focus?.lines)for(let line of focus.lines)line.visible=!$('hud').hidden;
- let a=focus||(held&&down),frac=pulling?pull:held&&down?chew/.395:0;
+ let charging=chargeStart!==null;
+ let a=charging||focus||(held&&down),frac=charging?throwPower():pulling?pull:held&&down?chew/biteTime:0;
  $('dot').style.display=a?'none':'';$('hoof').style.display=a?'':'none';
  $('progress').style.display=frac?'':'none';$('progress').setAttribute('stroke-dasharray',frac?frac*100+' 101':'0 101');
  let anchor=focus?focus.g.position.clone().add(new V(0,focus.state==='rooted'?1.02:.65,0)):held&&down?mouth.getWorldPosition(new V()).add(new V(0,.45,0)):null;
- let cx=50,cy=50;
+ let cx=50,cy=charging?max(22,8500/innerHeight):50;
  if(anchor){
  anchor.project(camera);cx=clamp(50+anchor.x*50,10,90);cy=clamp(50-anchor.y*50,Math.max(14,6500/innerHeight),78);
  if(abs(cx-50)<18&&cy>23&&cy<73)cy=20
  }
  $('aim').style.left=cx+'%';$('aim').style.top=cy+'%';
  $('action').style.left=cx+'%';$('action').style.top='calc('+cy+'% - 57px)';
- let label=focus?(focus.state==='rooted'?'长按 <kbd>E</kbd> 拔萝卜':'<kbd>E</kbd> 叼起来'):'';
+ let label=charging?(frac===1?'已蓄满，松开 <kbd>Q</kbd> 丢出':'蓄力中，松开 <kbd>Q</kbd> 丢出'):focus?(focus.state==='rooted'?'长按 <kbd>E</kbd> 拔萝卜':'<kbd>E</kbd> 叼起来'):'';
  if($('action').innerHTML!==label)$('action').innerHTML=label;
- let tip=hint>0&&$('guide').style.opacity!=='1'?'长按 <kbd>左键</kbd> 啃食　<kbd>Q</kbd> 丢出':'';
+ let tip=!charging&&hint>0&&$('guide').style.opacity!=='1'?'长按 <kbd>左键</kbd> 啃食　轻按 <kbd>Q</kbd> 丢出，长按蓄力':'';
  if($('tip').innerHTML!==tip)$('tip').innerHTML=tip
 }
 function move(dt){
@@ -4925,24 +4985,24 @@ function move(dt){
  let bob=sin(phase),s=sin(elapsed*2.8);
  let slope=(height(p.x+.58*sin(heading),p.z+.58*cos(heading))-height(p.x-.58*sin(heading),p.z-.58*cos(heading)))/1.16;
  body.position.y=.732+.009*s+stride*(.037-.05*cos(phase*2))-.092*pull+.085*kick;
- body.rotation.x=-Math.atan(slope)+.022*s+.038*stride*bob+.32*pull-.24*kick+.079*bite;
+ body.rotation.x=-Math.atan(slope)+.022*s+.038*stride*bob+.32*pull+.08*throwPower()-.24*kick+.079*bite;
  body.rotation.z=.045*bob*stride-.012*turnRate+.024*pull*sin(elapsed*46);
  body.scale.set(1+.04*bite,1+.009*s-.044*pull,1+.035*pull);
  poseSkin(bob);
- tail.rotation.order='YXZ';tail.rotation.y=.04;tail.rotation.z=sin(elapsed*5+phase)*.22;tail.rotation.x=.066+stride*bob*.17;
+
  secondaryMotion(dt,bob);
  let openness=pull>.44||bite>.69?.1:clamp(abs((elapsed+1)%4.1-2)*13,.085,1);
  for(let eye of eyes)eye.scale.set(1,openness,.34+.66*openness);
- muzzle.position.y=-.157+.027*bite;mouth.position.y=-.308+.046*bite;
+ muzzle.position.y=-.157+.027*bite;mouth.position.y=-.337-(held?.bites||0)*.014+.027*bite;
 }
 function update(dt){
  elapsed+=dt;hint-=dt;kick=max(0,kick-dt*3);bite=max(0,bite-dt*3.6);
  move(dt);view(dt);select();
  if(pulling){
- pull=min(1,pull+dt);pulling.g.position.y=height(pulling.x,pulling.z)-.035+.185*pull;pulling.g.rotation.z=.067*sin(elapsed*42);
+ pull=min(1,pull+dt);pulling.g.position.y=height(pulling.x,pulling.z)-.035+portions[0].center+.185*pull;pulling.g.rotation.z=.067*sin(elapsed*42);
  if(pull>=1)release()
  }
- if(held&&down){chew+=dt;if(chew>=.395)eat()}else chew=0;
+ if(held&&down){chew+=dt;if(chew>=biteTime)eat()}else chew=0;
  for(let o of roots)if(o.state==='flying')updateFlight(o,dt);
  if(respawns.length&&respawns[0]<elapsed&&spawn(true))respawns.shift();
  for(let i=particles.length-1;i>=0;i--){
