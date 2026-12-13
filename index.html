@@ -5033,10 +5033,10 @@ function portion(bites){
 }
 const portions=[0,1,2].map(portion),biteTime=.395;
 function showPortion(o){
- const {geo,cut,center}=portions[o.bites];
+ const {geo,center}=(o.food?.stages||portions)[o.bites];
  o.root.geometry=geo;
- if(o.rootOutline)o.rootOutline.geometry=geo;
- o.leaves.position.y=.25-center
+ if(o.rootOutline)o.rootOutline.geometry=geo.userData.outline||geo;
+ if(o.leaves)o.leaves.position.y=.25-center
 }
 // Paint a few short, soft creases in root coordinates so bites never stretch them.
 function carrotSkin(){
@@ -5098,7 +5098,7 @@ function plant(x,z){
   blade.rotation.y=i*2.4;blade.scale.y=range(.92,1.07)
  }
  g.rotation.y=range(0,tau);
- let obj={g,root,leaves,x,z,state:'rooted',bites:0};showPortion(obj);roots.push(obj);return obj
+ let obj={g,root,kind:'carrot',leaves,x,z,state:'rooted',bites:0};showPortion(obj);roots.push(obj);return obj
 }
 function spawn(outside=false){
  for(let i=0;i<80;i++){
@@ -5112,12 +5112,109 @@ function spawn(outside=false){
 }
 for(let [x,z] of [[0,1.85],[-3.3,3.6],[2.7,5.3],[1.7,-4.2],[4,-2],[-6,1.2],[1.8,9]])plant(x,z);
 for(let i=0;i<1060;i++)spawn();
+// Each edible object uses the same loose/held/flight states as a pulled carrot.
+// Build all three bite silhouettes once and share them across the meadow.
+const foodMat=new T.MeshStandardMaterial({vertexColors:true,roughness:.92});
+function vegetable(kind,bites){
+ const sweet=kind==='sweet',length=sweet?.65:.5,start=bites/3,center=(1+start)*.5;
+ const pts=[],rgb=[],idx=[],cols=32,rows=24;
+ let cross=t=>(sweet?.143:.174)*max(0,sin(PI*t))**(sweet?.69:.39);
+ for(let j=0;j<=rows;j++){
+  let t=mix(start,1,.5-.5*cos(PI*j/rows));
+  let r=cross(t),bend=sweet?.073*sin(PI*t):.014*cos(PI*t*2);
+  for(let i=0;i<cols;i++){
+   let a=tau*i/cols,spot=cos(a*5+11*t)*cos(a*3-17*t);
+   let rad=r*(1+.033*cos(a*3+7*t)+.032*sin(13*t-a)-.048*max(0,spot)**8);
+   let y=length*(t-center)+(bites?.009*(cos(4*a)+.4*sin(7*a))*max(0,1-(t-start)*12):0);
+   pts.push(bend+rad*cos(a),y,rad*sin(a)*.91);
+   let c=color(sweet?0xbd5060:0xe2ac62).lerp(color(sweet?0x953249:0xa36934),.085+.68*max(0,spot)**12);
+   rgb.push(...c.toArray());
+   if(j){let b=j*cols+i,k=j*cols+(i+1)%cols;idx.push(b-cols,b,k,b-cols,k,k-cols)}
+  }
+ }
+ if(bites){
+  let cap=pts.length/3,c=color(sweet?0xffaa40:0xffe3a0);
+  pts.push(sweet?.073*sin(PI*start):0,length*(start-center)+.013,0);rgb.push(...c.toArray());
+  for(let i=0;i<cols;i++){pts.push(...pts.slice(i*3,i*3+3));rgb.push(...c.toArray());idx.push(cap,cap+1+i,cap+1+(i+1)%cols)}
+ }
+ let geo=new T.BufferGeometry();geo.setIndex(idx);
+ geo.setAttribute('position',new T.Float32BufferAttribute(pts,3));geo.setAttribute('color',new T.Float32BufferAttribute(rgb,3));geo.computeVertexNormals();
+ let contacts=Array.from({length:7},(_,i)=>{let t=mix(start,1,i/6);return [(t-center)*length,cross(t)]});
+ return {geo,contacts,fraction:1-start}
+}
+function watermelonSlice(bites){
+ let pts=[],rgb=[],norm=[],start=-.34+bites*.68/3,center=(start+.34)/2;
+ function append(g,tint){
+  const c=color(tint),p=g.attributes.position,n=g.attributes.normal;
+  for(let i=0;i<(g.index?.count||p.count);i++){
+   let j=g.index?g.index.getX(i):i;
+   pts.push(p.getX(j),p.getY(j)-center,p.getZ(j));
+   norm.push(n.getX(j),n.getY(j),n.getZ(j));rgb.push(...c.toArray())
+  }
+  g.dispose()
+ }
+ const arc=y=>.177-.29*(y/.34)**2;
+ function layer(inner,outer,depth,tint){
+  let path=new T.Shape();
+  for(let i=0;i<=24;i++){
+   let y=mix(start,.34,i/24),x=outer(y);
+   if(i)path.lineTo(x,y);else path.moveTo(x,y)
+  }
+  for(let i=24;i>=0;i--){let y=mix(start,.34,i/24);path.lineTo(inner(y),y)}
+  path.closePath();
+  let g=new T.ExtrudeGeometry(path,{depth,bevelEnabled:true,bevelThickness:.006,bevelSize:.004,bevelSegments:2,curveSegments:6});
+  g.translate(0,0,-depth/2);
+  if(tint===null)return g.translate(0,-center,0);
+  append(g,tint)
+ }
+ layer(()=>-.115,arc,.131,0xff5154);
+ layer(arc,y=>arc(y)+.032,.134,0xffefbd);
+ layer(y=>arc(y)+.032,y=>arc(y)+.082,.137,0x439847);
+ for(let [x,y] of [[-.071,-.228],[-.027,-.144],[.043,-.046],[-.057,.025],[.021,.115],[-.05,.203]]){
+  if(y<start+.018)continue;
+  for(let s of [-1,1])append(new T.SphereGeometry(1,9,6).scale(.022,.012,.006).rotateZ(y*2.1).translate(x,y,s*.072),0x472929)
+ }
+ let geo=new T.BufferGeometry();
+ for(let [key,data] of [['position',pts],['normal',norm],['color',rgb]])geo.setAttribute(key,new T.Float32BufferAttribute(data,3));
+ geo.userData.outline=layer(()=>-.115,y=>arc(y)+.082,.138,null);
+ let contacts=Array.from({length:7},(_,i)=>{let y=mix(start,.34,i/6);return [y-center,max(.12,arc(y)+.08)]});
+ return {geo,contacts,fraction:1-bites/3}
+}
+const foods={
+ potato:{name:'土豆',crumb:0xffdb96,stages:[0,1,2].map(i=>vegetable('potato',i))},
+ sweet:{name:'红薯',crumb:0xffa849,stages:[0,1,2].map(i=>vegetable('sweet',i))},
+ slice:{name:'西瓜片',crumb:0xff5154,stages:[0,1,2].map(watermelonSlice)}
+};
+function scatterFood(kind,x,z,a){
+ let food=foods[kind],g=group(),root=mesh(g,food.stages[0].geo,foodMat);
+ g.rotation.order='YXZ';g.rotation.set(0,a,-PI/2);
+ let slope=(height(x+.3*cos(a),z-.3*sin(a))-height(x-.3*cos(a),z+.3*sin(a)))/.6;
+ g.rotation.z+=Math.atan(slope);
+ g.position.set(x,height(x,z)+(kind==='slice'?.255:kind==='sweet'?.213:.175),z);
+ roots.push({g,root,food,kind,state:'loose',bites:0})
+}
+// Whole melons are scenery only. They never enter selection or feeding.
+const melonGeo=new T.SphereGeometry(1,48,24),melonRGB=[];
+for(let i=0,p=melonGeo.attributes.position;i<p.count;i++){
+ let y=p.getY(i),a=Math.atan2(p.getZ(i),p.getX(i)),stripe=cos(10*a+.53*sin(9*y+3*a)+.13*sin(25*y));
+ melonRGB.push(...color(0x8ac943).lerp(color(0x268043),T.MathUtils.smoothstep(stripe,-.15,.66)).toArray())
+}
+melonGeo.setAttribute('color',new T.Float32BufferAttribute(melonRGB,3));
+function wholeMelon(x,z,r){
+ let fruit=group(scene,x,height(x,z)+r*.88,z);fruit.rotation.y=x;
+ ball(fruit,foodMat,0,0,0,r,r,r,melonGeo);
+ tube(fruit,0x577933,[[0,r*.97,0],[.018,r+.044,0],[.064,r+.064,0]],.019)
+}
+for(let [x,z] of [[-2.5,.35],[1.57,.64],[3.4,-1.45],[-4.7,4.14],[7.3,-3.7]])scatterFood('slice',x,z,x*.53);
+for(let [x,z] of [[-.15,-3.25],[-3.4,1.6],[3.55,2.92],[-6.8,-2.1],[4.7,-5.5]])scatterFood('potato',x,z,z*.36);
+for(let [x,z] of [[2.14,-.94],[-2.88,2.96],[4.25,.35],[-5.75,3.42],[.84,4.5]])scatterFood('sweet',x,z,x*.4);
+wholeMelon(2.48,.07,.42);wholeMelon(-4.25,3.52,.38);wholeMelon(7.85,-4.4,.47);
 const outlineMat=new T.MeshBasicMaterial({color:0xfffee1,side:T.BackSide});
 function outline(o,on){
  if(!o)return;
  if(!o.lines&&on){
  o.lines=[];let parts=[];o.g.traverse(m=>{if(m.isMesh)parts.push(m)});
- for(let m of parts){let l=new T.Mesh(m.geometry,outlineMat);l.scale.set(1.23,1.095,1.23);m.add(l);if(m===o.root)o.rootOutline=l;o.lines.push(l)}
+ for(let m of parts){let l=new T.Mesh(m.geometry.userData.outline||m.geometry,outlineMat);l.scale.set(1.23,1.095,1.23);m.add(l);if(m===o.root)o.rootOutline=l;o.lines.push(l)}
  }
  if(o.lines)for(let l of o.lines)l.visible=on
 }
@@ -5190,7 +5287,7 @@ function secondaryMotion(dt,bob){
  if(!held)return;
  gripSwing.v-=steer*.38;
  gripPitch.v+=accel*.47;
- let g=held.g,weight=portions[held.bites].fraction;
+ let g=held.g,weight=(held.food?.stages||portions)[held.bites].fraction;
  // Keep the bite point seated while the two ends swing around it.
  g.rotation.order='YXZ';
  g.rotation.y=gripSwing.step(-turnRate*.021,dt,.32);
@@ -5199,8 +5296,7 @@ function secondaryMotion(dt,bob){
  // Feed the next portion into the mouth without changing its proportions.
  let feed=held.bites===0?.12:0;
  g.position.set(0,feed*T.MathUtils.smoothstep(chew/biteTime,0,.86),0).applyQuaternion(g.quaternion);
- held.leaves.rotation.x=-g.rotation.x*.88;
- held.leaves.rotation.z=-gripRoll.x*.65
+ if(held.leaves){held.leaves.rotation.x=-g.rotation.x*.88;held.leaves.rotation.z=-gripRoll.x*.65}
 }
 const upAxis=new V(0,1,0);
 function fly(o,p,v){
@@ -5208,7 +5304,7 @@ function fly(o,p,v){
  g.getWorldQuaternion(gOrientation);
  scene.add(g);g.position.copy(p);g.quaternion.copy(gOrientation);
  g.visible=true;o.v=v;o.state='flying';o.age=o.quiet=o.hits=0;
- o.leaves.rotation.set(0,0,0);
+ if(o.leaves)o.leaves.rotation.set(0,0,0);
  let axis=upAxis.clone().applyQuaternion(g.quaternion);
  o.spin=released?axis.multiplyScalar(-5.3).add(new V(.7,turnRate*.28+1.1,.4)):
    new V(cos(heading)*3.36,1.3,-sin(heading)*3.36);
@@ -5219,7 +5315,7 @@ const axisY=new V(),arm=new V(),normal=new V(),contactV=new V(),deltaQ=new T.Qua
 
 function carrotStep(o,h){
  let {g,v,spin}=o,p=g.position,q=g.quaternion;
- const {fraction:scale,contacts}=portions[o.bites];
+ const {fraction:scale,contacts}=(o.food?.stages||portions)[o.bites];
  o.age+=h;v.y-=9.81*h;p.addScaledVector(v,h);
  if(abs(p.x)>149){p.x=clamp(p.x,-149,149);v.x*=-.25}
  if(abs(p.z)>149){p.z=clamp(p.z,-149,149);v.z*=-.25}
@@ -5276,10 +5372,11 @@ function release(){
  respawns.push(elapsed+range(6,14));sound(350,1060,.145)
 }
 function pickup(o){
+ for(let pig of herd)if(pig.target===o)pig.target=null;
  outline(o,false);focus=null;
  for(let spring of [gripSwing,gripPitch,gripRoll])spring.v=spring.x=0;
  gripRoll.v=2.7;gripPitch.v=-2;
- held=o;o.g.visible=true;o.leaves.rotation.set(0,0,0);o.state='held';mouth.add(o.g);o.g.position.set(0,0,0);o.g.rotation.set(0,0,-PI/2);hint=3.6;sound(460,760,.11)
+ held=o;o.g.visible=true;if(o.leaves)o.leaves.rotation.set(0,0,0);o.state='held';mouth.add(o.g);o.g.position.set(0,0,0);o.g.rotation.set(0,0,-PI/2);hint=3.6;sound(460,760,.11)
 }
 let chargeStart=null;
 function throwPower(){
@@ -5288,13 +5385,13 @@ function throwPower(){
 function drop(power=0){
  if(!held)return;
  fly(held,held.g.getWorldPosition(new V()),forward().multiplyScalar(mix(2.13,7.5,power)).addScaledVector(travelVelocity,.47).setY(mix(1.68,4.3,power)));
- held.spin.multiplyScalar(1+.7*power);held.offered=true;
+ held.spin.multiplyScalar(1+.7*power);held.offered=held.kind==='carrot';
  held=null;down=false;chew=hint=0;kick=.48+.42*power;sound(420+220*power,180,.16+.09*power)
 }
 function eat(){
  gripRoll.v+=2.3;gripPitch.v-=2.9;bite=1;held.bites++;chew=0;
- burst(mouth.getWorldPosition(new V()),0xff8531,7);sound(3900,0,.15,true,.17);sound(230,92,.105);
- if(held.bites===portions.length){mouth.remove(held.g);roots.splice(roots.indexOf(held),1);held=null;down=false;hint=0;return}
+ burst(mouth.getWorldPosition(new V()),held.food?.crumb??0xff8531,7);sound(3900,0,.15,true,.17);sound(230,92,.105);
+ if(held.bites===(held.food?.stages||portions).length){mouth.remove(held.g);roots.splice(roots.indexOf(held),1);held=null;down=false;hint=0;return}
  showPortion(held);held.g.position.set(0,0,0)
 }
 document.addEventListener('pointerlockerror',()=>{$('guide').innerHTML='按住右键拖动视角';$('guide').style.opacity=1;setTimeout(()=>{$('guide').style.opacity=0},4000)});
@@ -5342,7 +5439,8 @@ function select(){
  if(d>2.75**2||held||airborne||rollTime>=0)continue;
  aimPoint.copy(p);aimPoint.y+=o.state==='rooted'?.34:0;aimPoint.project(camera);
  if(abs(aimPoint.x)>1||abs(aimPoint.y)>1||aimPoint.z>1)continue;
- let cost=aimPoint.x**2+aimPoint.y**2+d*.055-(o.state==='loose'?1.7:0);
+ let cost=aimPoint.x**2+aimPoint.y**2+d*.055-(o.state==='loose'?(o.food ? .08 : 1.7):0);
+ if(o.food&&abs(aimPoint.x)<.19&&abs(aimPoint.y)<.31&&p.distanceToSquared(camera.position)>player.position.distanceToSquared(camera.position))cost+=.8;
  if(cost<score){score=cost;best=o}
  }
  if(pulling)best=pulling;
@@ -5506,6 +5604,7 @@ function hud(){
  $('action').style.left=cx+'%';$('action').style.top='calc('+cy+'% - 57px)';
  let label=charging?(frac===1?'已蓄满，松开 <kbd>Q</kbd> 丢出':'蓄力中，松开 <kbd>Q</kbd> 丢出'):focus?(focus.state==='rooted'?'长按 <kbd>E</kbd> 拔萝卜':'<kbd>E</kbd> 叼起来'):'';
  if(touch)label=charging?(frac===1?'已蓄满，松手丢出':'蓄力中，松手丢出'):focus?(focus.state==='rooted'?'长按拔出':'点击叼起'):'';
+ if(focus?.food)label=(touch?'点击叼起':'<kbd>E</kbd> 叼起')+focus.food.name;
  if($('action').innerHTML!==label)$('action').innerHTML=label;
  let tip=!charging&&hint>0&&$('guide').style.opacity!=='1'?'长按 <kbd>左键</kbd> 啃食　轻按 <kbd>Q</kbd> 丢出，长按蓄力':'';
  if(touch&&tip)tip='长按啃食　轻点丢出，长按蓄力';
@@ -5604,7 +5703,7 @@ function move(dt){
  if(!airborne&&rollTime<0)mudSteps(player.userData,player,travelVelocity.length(),dt,1);
  let openness=pull>.44||bite>.69?.1:clamp(abs((elapsed+1)%4.1-2)*13,.085,1);
  for(let eye of eyes)eye.scale.set(1,openness,.34+.66*openness);
- muzzle.position.y=-.157+.027*bite;mouth.position.y=-.337-(held?.bites||0)*.014+.027*bite;
+ muzzle.position.y=-.157+.027*bite;mouth.position.y=-.337-(held?.bites||0)*.014-(held?.kind==='potato' ? .105 : held?.kind==='slice' ? .075 : held?.food ? .045 : 0)+.027*bite;
  wallow(dt);secondaryMotion(dt,bob);
 }
 // Share the player's silhouette and facial details, with a lighter walking mesh.
@@ -5647,25 +5746,36 @@ function wander(pig){
  pig.wait=.6
 }
 // Only a player's throw can invite a piglet to take a carrot.
+const RESERVE_CHEW_SECONDS=5, HESITATE_SECONDS=.65;
 function offerCarrot(o){
- let q=o.g.position,nearest=null,best=3.25;
+ if(o.kind!=='carrot'||o.state!=='loose'||herd.some(p=>p.target===o))return;
+ let q=o.g.position,nearest=null,best=Infinity,claimedByFollower=false;
  for(let pig of herd){
   if(pig.target||pig.snack)continue;
   let p=pig.root.position,dx=q.x-p.x,dz=q.z-p.z,d=hypot(dx,dz);
-  if(d>=best)continue;
+  let follower=pig.followUntil>elapsed;
+  if(d>=3.25)continue;
+  // Prefer a free pig, then the closest candidate in the same group.
+  if(nearest&&follower&&!claimedByFollower)continue;
+  if(follower===claimedByFollower&&d>=best)continue;
   if(obstacles.some(a=>{
    let x=a.x-p.x,z=a.z-p.z,t=clamp((x*dx+z*dz)/(d*d||1),0,1);
    return (x-t*dx)**2+(z-t*dz)**2<(a.r+.17)**2
   }))continue;
-  nearest=pig;best=d
+  nearest=pig;best=d;claimedByFollower=follower
  }
- if(nearest){nearest.target=o;nearest.seekTime=0;nearest.lower=0}
+ if(nearest){
+  nearest.target=o;nearest.seekTime=0;nearest.lower=0;
+  nearest.pauseBeforePickup=claimedByFollower?HESITATE_SECONDS:0
+ }
 }
 const carryPose=new T.Quaternion().setFromAxisAngle(new V(0,0,1),-PI/2);
 function takeCarrot(pig){
  let o=pig.target;
  if(o===focus){outline(o,false);focus=null}
  pig.target=null;pig.snack=o;pig.snackAge=0;pig.firstBite=o.bites;
+ pig.reserving=pig.followUntil>elapsed;
+ pig.biteAt=pig.reserving?max(elapsed+.58,pig.followUntil-RESERVE_CHEW_SECONDS+.29):elapsed+2.6;
  o.state='carried';o.g.visible=true;o.leaves.rotation.set(0,0,0);
  pig.mouth.attach(o.g);
  pig.startPos=o.g.position.clone();pig.startRot=o.g.quaternion.clone();
@@ -5678,20 +5788,20 @@ function nibble(pig,dt){
  if(!o)return;
  let t=pig.snackAge+=dt,g=o.g;
  let lift=T.MathUtils.smoothstep(t,0,.27);
- let next=2.6+(o.bites-pig.firstBite)*.55;
- let chew=T.MathUtils.smoothstep(t,next-.29,next);
+ let next=pig.biteAt+(o.bites-pig.firstBite)*.55;
+ let chew=T.MathUtils.smoothstep(elapsed,next-.29,next);
  g.position.copy(pig.startPos).multiplyScalar(1-lift);
  g.position.x+=o.bites===0?.12*chew:0;
  g.quaternion.slerpQuaternions(pig.startRot,carryPose,lift);
  pig.mouth.position.y=-.337-.014*o.bites+.024*chew;
- if(t<next)return;
+ if(elapsed<next)return;
  pig.chomp=1;
  if(pig.root.position.distanceToSquared(player.position)<144){
   burst(pig.mouth.getWorldPosition(new V()),0xff8531,7);
   sound(3900,0,.14,true,.11);sound(230,92,.095)
  }
  if(++o.bites===portions.length){
-  pig.mouth.remove(g);roots.splice(roots.indexOf(o),1);pig.snack=null;recruit(pig)
+  pig.mouth.remove(g);roots.splice(roots.indexOf(o),1);pig.snack=null;pig.reserving=false;recruit(pig)
  }else showPortion(o)
 }
 const FOLLOW_SECONDS=300;
@@ -5730,11 +5840,12 @@ function walkHerd(dt){
   // Distinct entry and exit radii avoid flickering at the edge of attention.
   pig.watching=rangeToPlayer<(pig.watching?4.6:3.65);
   if(pig.target&&(pig.target.state!=='loose'||(pig.seekTime+=dt)>5))pig.target=null;
-  if(pig.followUntil&&elapsed>=pig.followUntil){
+  if(pig.followUntil&&elapsed>=pig.followUntil&&!pig.reserving){
    pig.followUntil=0;pig.running=pig.closing=false;pig.followSpeed=0;pig.detour=null;
    pig.home.copy(p);goal.copy(p);pig.wait=.3
   }
-  let seeking=pig.target,following=pig.followUntil>elapsed&&!seeking&&!pig.snack;
+  let seeking=pig.target,following=!seeking&&(pig.reserving||pig.followUntil>elapsed&&!pig.snack);
+  let hesitating=seeking&&pig.seekTime<pig.pauseBeforePickup;
   let staying=following||pig.watching||pig.snack||seeking;
   if(!staying)pig.wait-=dt;
   if(!staying&&pig.wait<=0&&hypot(goal.x-p.x,goal.z-p.z)<.12)wander(pig);
@@ -5753,7 +5864,8 @@ function walkHerd(dt){
    speed=followPace(pig,d,dt)*max(0,cos(gap));
    dx=sin(aim)*d;dz=cos(aim)*d
   }
-  if(seeking&&d<reach+.22&&abs(gap)<.32){
+  if(hesitating)speed=0;
+  if(seeking&&!hesitating&&d<reach+.22&&abs(gap)<.32){
    pig.lower+=dt;
    if(pig.lower>=.19)takeCarrot(pig)
   }
@@ -5796,6 +5908,8 @@ function walkHerd(dt){
   let slope=(height(x+sx,z+sz)-height(x-sx,z-sz))/1.04;
   torso.position.y=.732+.009*bob+w*(.033-.039*cos(2*t))+gallop*(.04-.045*cos(2*t));
   torso.rotation.set(-Math.atan(slope)+(.026+.052*gallop)*bob,0,.04*w*bob);
+  if(hesitating)head.rotation.z=.14*sin(PI*pig.seekTime/HESITATE_SECONDS);
+  else head.rotation.z=0;
   let lookPitch=-Math.atan2(player.position.y+.76-p.y-.73*root.scale.y,rangeToPlayer);
   pig.tilt=mix(pig.tilt||0,pig.watching?clamp(lookPitch+Math.atan(slope),-.15,.15):0,1-Math.exp(-7*dt));
   let dip=seeking?clamp(pig.lower/.19):pig.snack?clamp(1-pig.snackAge/.28):0;
