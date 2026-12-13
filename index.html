@@ -4737,6 +4737,84 @@ function updateSpray(dt){
   pos.needsUpdate=true;c.rim.geometry.computeVertexNormals()
  }
 }
+// One alpha-mapped instanced draw for the whole herd. Recycle the oldest wet marks.
+const tracks=(()=>{
+ const cap=192,life=16,canvas=document.createElement('canvas');
+ canvas.width=canvas.height=128;
+ let ctx=canvas.getContext('2d');ctx.fillStyle='#fff';
+ for(let side of [-1,1]){
+  ctx.beginPath();ctx.ellipse(64+side*23,64,18,41,side*.16,0,tau);ctx.fill();
+  ctx.beginPath();ctx.ellipse(64+side*30,17,7,8,0,0,tau);ctx.fill()
+ }
+ const tex=new T.CanvasTexture(canvas);
+ const geo=new T.PlaneGeometry(1,1);geo.rotateX(-PI/2);
+ const fades=new T.InstancedBufferAttribute(new Float32Array(cap),1);
+ geo.setAttribute('wetness',fades);
+ const mat=new T.MeshBasicMaterial({color:0x61311c,map:tex,transparent:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-1});
+ mat.onBeforeCompile=s=>{
+  s.vertexShader='attribute float wetness; varying float stain;\n'+s.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\n stain=wetness;');
+  s.fragmentShader='varying float stain;\n'+s.fragmentShader.replace('#include <map_fragment>','#include <map_fragment>\n diffuseColor.a*=stain;')
+ };
+ const batch=new T.InstancedMesh(geo,mat,cap);batch.frustumCulled=false;batch.count=0;scene.add(batch);
+ const stamps=Array.from({length:cap},()=>({age:life,strength:0}));
+ const shape=new T.Object3D(),n=new V();
+ let count=0;
+ function put(x,z,yaw,size,strength){
+  const i=count++%cap;
+  n.set(height(x-.1,z)-height(x+.1,z),.2,height(x,z-.1)-height(x,z+.1)).normalize();
+  shape.position.set(x,height(x,z)+.041,z);
+  shape.quaternion.setFromUnitVectors(upAxis,n);shape.rotateY(yaw);
+  shape.scale.set(.39*size,1,.46*size);shape.updateMatrix();
+  batch.setMatrixAt(i,shape.matrix);batch.instanceMatrix.needsUpdate=true;
+  batch.count=min(cap,count);
+  stamps[i].age=0;stamps[i].strength=strength
+ }
+ function fade(dt){
+  let changed=false,visible=false;
+  for(let i=0;i<batch.count;i++){
+   let s=stamps[i];if(s.age>=life)continue;
+   s.age+=dt;fades.setX(i,s.strength*(1-T.MathUtils.smoothstep(s.age,4,life)));changed=true;
+   if(s.age<life)visible=true
+  }
+  if(changed)fades.needsUpdate=true;
+  batch.visible=visible
+ }
+ return {put,fade,batch,get count(){return count}}
+})();
+function coatFeet(actor,amount){
+ let geo=actor.geo||skinGeo,base=actor.geo?pigRest:rest,tint=geo.attributes.color;
+ if(!actor.clean)actor.clean=tint.array.slice();
+ let raw=actor.clean;
+ for(let i=0;i<raw.length;i+=3){
+  let y=base[i+1],x=base[i],z=base[i+2];
+  let weight=amount*(1-T.MathUtils.smoothstep(y+.025*sin(x*33+z*28),-.67,-.48));
+  tint.array[i]=mix(raw[i],.21,weight);tint.array[i+1]=mix(raw[i+1],.088,weight);tint.array[i+2]=mix(raw[i+2],.047,weight)
+ }
+ tint.needsUpdate=true
+}
+function trackFeet(actor,root,travel,s){
+ let p=root.position;
+ if(pond(p.x,p.z)<.92){
+  if(actor.muddy){actor.muddy=0;actor.trackStep=0;coatFeet(actor,0)}
+  return
+ }
+ if(mudRadius(p.x,p.z)<.95){
+  if(actor.muddy!==1)coatFeet(actor,1);
+  actor.muddy=1;actor.trackStep=0;return
+ }
+ if(!actor.muddy||travel<.0001)return;
+ actor.trackStep+=travel;
+ let stride=.64*s;
+ while(actor.trackStep>=stride&&actor.muddy>0){
+  actor.trackStep-=stride;
+  let sign=actor.trackSide=-(actor.trackSide||1),yaw=root.rotation.y;
+  let behind=.46*s+actor.trackStep;
+  let x=p.x+cos(yaw)*.29*sign*s-sin(yaw)*behind,z=p.z-sin(yaw)*.29*sign*s-cos(yaw)*behind;
+  if(mudRadius(x,z)<1.02||pond(x,z)<1.01)continue;
+  tracks.put(x,z,yaw+sign*.105,s,.94*actor.muddy);
+  actor.muddy=max(0,actor.muddy-.065);coatFeet(actor,actor.muddy)
+ }
+}
 function mudSteps(actor,root,speed,dt,scale){
  let p=root.position;
  if(speed<.1||mudRadius(p.x,p.z)>.93){actor.stepLeft=0;return}
@@ -5003,7 +5081,7 @@ for(let k of [-1,1]){
  for(let z of [-10.6,6.8])fence(k*3.15,z,k*5.65,0,3);
  fence(k*8.8,-10.6,0,7.25,4);fence(k*8.8,2.75,0,4.05,2)
 }
-// A hollow timber trough and a bed of golden grain.
+// A hollow timber trough.
 {
  let x=5.97,z=5.76,y=height(x,z);
  for(let side of [-1,1]){
@@ -5013,9 +5091,8 @@ for(let k of [-1,1]){
   farmPart(farmBox,0x7d4932,x+side*1.32,y+.08,z,.24,.52,.95)
  }
  farmPart(farmBox,0x945433,x,y+.24,z,3.5,.16,.87);
- farmPart(farmBox,0xebb555,x,y+.415,z,3.4,.17,.78);
- for(let i=0;i<30;i++)farmPart(pebble,i%3?0xffcd57:0xef8742,x+1.51*sin(i*5.1),y+.51,z+.25*cos(3*i),.14,.109,.128);
- for(let i=-3;i<=3;i++)postObstacle(x+i*.5,z,.46,.74)
+ farmPart(farmBox,0x874b28,x,y+.36,z,3.4,.19,.78);
+ for(let i=-3;i<=3;i++)obstacles.push({x:x+i*.5,z,r:.46,h:.74,trough:true})
 }
 function hay(x,z,a,r){
  let y=height(x,z)+r*.34;
@@ -5028,6 +5105,134 @@ function hay(x,z,a,r){
  postObstacle(x,z,.91*r,r*1.6)
 }
 hay(-6.87,3.5,.3,1.01);hay(-5.72,3.25,1,.67);hay(6.9,-8.7,.73,1.05);hay(5.63,-8.98,.1,.72);
+// Three serving places. Reserve real objects only, never copy an item from the trough.
+const trough={x:5.97,z:5.76,y:height(5.97,5.76),slots:[],ringAt:-100};
+const bell=group(scene,7.96,height(7.96,3.0),3.0);
+postObstacle(7.96,3.0,.235,1.92);
+for(let s of [-1,1])mesh(bell,farmBox,0x884727,.36*s,.92,0).scale.set(.127,1.94,.165);
+mesh(bell,farmBox,0xb37644,0,1.85,0).scale.set(1.04,.18,.24);
+const chime=group(bell,0,1.77,0);
+mesh(chime,new T.CylinderGeometry(.13,.269,.4,10),0xffbd40,0,-.32,0);
+mesh(chime,new T.CylinderGeometry(.28,.32,.095,10),0xffd55c,0,-.545,0);
+ball(chime,0x844522,0,-.624,0,.092);
+ball(chime,0xe1872a,0,-.086,0,.082,.118,.082);
+function nearBell(){
+ let p=player.position;
+ return !held&&!pulling&&!airborne&&rollTime<0&&p.distanceToSquared(bell.position)<2.05**2
+}
+function catchMeal(o){
+ if(!o.offered||o.v.y>0)return false;
+ let p=o.g.position,dz=abs(p.z-trough.z),dx=abs(p.x-trough.x);
+ if(dz>.48||dx>1.71||p.y>trough.y+.99||p.y<trough.y+.42)return false;
+ let slots=trough.slots;
+ let free=[0,1,2,3,4].filter(i=>!slots[i]).sort((a,b)=>abs(p.x-trough.x-(a-2)*.668)-abs(p.x-trough.x-(b-2)*.668));
+ if(!free.length)return false;
+ let i=free[0];slots[i]=o;o.slot=i;o.state='served';o.offered=false;o.near=o.slide=null;
+ o.v.setScalar(0);o.spin.setScalar(0);o.g.rotation.set(0,PI*.48,-PI/2);
+ p.set(trough.x+(i-2)*.668,trough.y+.556,trough.z);
+ sound(312,178,.11);return true
+}
+function leaveTable(pig){
+ let p=pig.root.position;
+ pig.visit=null;pig.dining=false;pig.detour=null;
+ if(pig.followUntil>elapsed)return;
+ pig.goal.copy(p);pig.wait=.3;pig.watching=false;
+ if(p.z>1&&p.x>2){
+  pig.goal.set(p.x-1.1,0,p.z-2.8);pig.wait=0;pig.speed=1.32;pig.depart=elapsed+2.3
+ }
+}
+function ringDinner(){
+ if(!nearBell()||elapsed-trough.ringAt<1.05)return;
+ trough.ringAt=elapsed;
+ for(let [f,v] of [[735,.15],[1478,.055],[2083,.024]])sound(f,f*.996,.92,false,v);
+ const diners=herd.filter(pig=>{
+  let p=pig.root.position;
+  return abs(p.x)<8.8&&p.z>-10.6&&p.z<6.8&&!pig.snack&&!pig.target
+ }).sort((a,b)=>a.root.position.distanceToSquared(bell.position)-b.root.position.distanceToSquared(bell.position));
+ let items=trough.slots.filter(Boolean).sort((a,b)=>a.slot-b.slot);
+ let waiting=[[1.32,2.86],[3.82,.34],[6.25,-.48],[1.74,.75],[-.62,3.2],[4.14,-1.96],[7.14,-2.4],[1.26,-1.55],[-.61,.36],[5,-3.7],[2,-3.7]];
+ let seats=[7.31,5.74,4.13],taken=[];
+ for(let pig of diners){
+  let s=pig.root.scale.x;
+  seats.sort((a,b)=>abs(pig.root.position.x-a)-abs(pig.root.position.x-b));
+  let seat=seats.find(x=>x+.8*s<8.8&&taken.every(([a,b])=>abs(x-a)>.78*(s+b)));
+  if(items.length===1&&!taken.length)seat=clamp(items[0].g.position.x,4.33,7.25);
+  let plate=null,spot;
+  if(seat!==undefined){
+   taken.push([seat,s]);seats=seats.filter(x=>abs(x-seat)>1.22);
+   spot=new V(seat,0,trough.z-.49-.84*s);
+   items.sort((a,b)=>abs(a.g.position.x-seat)-abs(b.g.position.x-seat));
+   plate=items.shift()||null
+  }else{
+   let [x,z]=waiting.shift();spot=new V(x,0,z)
+  }
+  pig.invited=elapsed;
+  pig.visit={spot,plate,until:elapsed+(plate?18:10),pause:0};pig.depart=0
+ }
+}
+// Find a short lane around diners and the caller. Only rebuild a blocked route.
+function dinnerLane(pig){
+ let p=pig.root.position,s=pig.root.scale.x,v=pig.visit,target=v.spot;
+ let blocks=obstacles.filter(o=>o.x>-10&&o.x<10&&o.z>-12&&o.z<8).map(o=>[o.x,o.z,o.r+.76*s]);
+ for(let q of herd)if(q!==pig)blocks.push([q.root.position.x,q.root.position.z,.8*(q.root.scale.x+s)]);
+ blocks.push([player.position.x,player.position.z,.86*(s+1)]);
+ const step=.38,queue=[{x:p.x,z:p.z}],seen=new Set();
+ let end=queue[0],best=Infinity;
+ for(let i=0;i<queue.length;i++){
+  let node=queue[i],d=hypot(target.x-node.x,target.z-node.z);
+  if(d<best){end=node;best=d}
+  if(d<.35)break;
+  for(let [u,w] of [[1,0],[1,1],[1,-1],[0,1],[0,-1],[-1,1],[-1,-1],[-1,0]]){
+   let x=node.x+step*u,z=node.z+step*w;
+   if(x< -8.58||x>8.58||z< -10.35||z>6.56)continue;
+   let k=Math.round(x/step)+Math.round(z/step)*64;
+   if(seen.has(k))continue;seen.add(k);
+   let ok=true;
+   for(let [a,b,r] of blocks){
+    let sq=(x-a)**2+(z-b)**2;
+    if(sq<r*r&&sq<=(node.x-a)**2+(node.z-b)**2){ok=false;break}
+   }
+   if(ok)queue.push({x,z,from:node})
+  }
+ }
+ let route=[];while(end.from){route.push(end);end=end.from}
+ v.route=route;v.routeAt=elapsed+1.1
+}
+function tableStep(pig,dt){
+ let v=pig.visit;if(!v)return;
+ let p=pig.root.position,d=hypot(p.x-v.spot.x,p.z-v.spot.z);
+ if(v.plate&&v.plate.state!=='served'){leaveTable(pig);return}
+ if(pig.target||elapsed>=v.until){leaveTable(pig);return}
+ // If the next station is blocked, another invited pig may take the open place.
+ if(v.plate&&d>1.5&&elapsed-trough.ringAt>4){
+  let candidate=herd.find(q=>q!==pig&&q.invited===trough.ringAt&&!q.dining&&!q.target&&!q.snack&&!q.visit?.plate&&
+   hypot(q.root.position.x-v.spot.x,q.root.position.z-v.spot.z)<min(3,d-1.1));
+  if(candidate){
+   candidate.visit={plate:v.plate,spot:new V(v.spot.x,0,trough.z-.49-.84*candidate.root.scale.x),until:v.until,pause:0};
+   leaveTable(pig);return
+  }
+ }
+ if(d>(v.plate?.77:.8)){
+  v.pause=0;
+  if(v.plate&&(!v.route||elapsed>v.routeAt))dinnerLane(pig);
+  while(v.route?.length&&hypot(v.route.at(-1).x-p.x,v.route.at(-1).z-p.z)<.27)v.route.pop();
+  return
+ }
+ v.pause+=dt;
+ if(!v.plate){
+  let extra=trough.slots.find(o=>o&&!herd.some(q=>q.visit?.plate===o||
+   (q.dining&&abs(q.root.position.x-o.g.position.x)<1.45)));
+  if(extra&&v.pause>.48){
+   v.plate=extra;v.spot.set(extra.g.position.x,0,trough.z-.49-.84*pig.root.scale.x);
+   v.pause=0;v.until=elapsed+8
+  }else if(v.pause>1.35)leaveTable(pig);
+  return
+ }
+ if(v.pause<.32||v.plate.state!=='served')return;
+ let o=v.plate;
+ trough.slots[o.slot]=null;
+ pig.visit=null;pig.target=o;takeFood(pig,true)
+}
 // Sky-blue shallows with sand, stones, small reeds and reflected streaks.
 {
  let x=4.21,z=-5.8,y=.045;
@@ -5777,7 +5982,7 @@ function secondaryMotion(dt,bob){
 }
 const upAxis=new V(0,1,0);
 function fly(o,p,v){
- let released=o.state==='held',g=o.g;
+ let released=o.state==='held',g=o.g;o.toTable=false;
  g.getWorldQuaternion(gOrientation);
  scene.add(g);g.position.copy(p);g.quaternion.copy(gOrientation);
  g.visible=true;o.v=v;o.state='flying';o.age=o.quiet=o.hits=0;
@@ -5794,6 +5999,7 @@ function carrotStep(o,h){
  let {g,v,spin}=o,p=g.position,q=g.quaternion;
  const {fraction:scale,contacts}=(o.food?.stages||portions)[o.bites];
  o.age+=h;v.y-=9.81*h;p.addScaledVector(v,h);
+ if(catchMeal(o))return;
  if(abs(p.x)>149){p.x=clamp(p.x,-149,149);v.x*=-.25}
  if(abs(p.z)>149){p.z=clamp(p.z,-149,149);v.z*=-.25}
  let angular=spin.length();
@@ -5807,6 +6013,7 @@ function carrotStep(o,h){
   if(penetration>depth){depth=penetration;gx=x;gz=z;offset=k}
  }
  for(let a of o.near){
+  if(a.trough&&o.offered&&(p.y>trough.y+.6||o.toTable&&o.age<.7)&&trough.slots.filter(Boolean).length<5)continue;
   let dx=p.x-a.x,dz=p.z-a.z,r=a.r+.135+abs(axisY.x*dx+axisY.z*dz)*.21*scale;
   if(dx*dx+dz*dz>=r*r||p.y>height(a.x,a.z)+a.h+.14)continue;
   normal.set(dx,0,dz).normalize();p.addScaledVector(normal,r-hypot(dx,dz));
@@ -5864,6 +6071,14 @@ function throwPower(){
 function drop(power=0){
  if(!held)return;
  fly(held,held.g.getWorldPosition(new V()),forward().multiplyScalar(mix(2.13,7.5,power)).addScaledVector(travelVelocity,.47).setY(mix(1.68,4.3,power)));
+ // A short toss aimed through the opening needs enough lift to clear the wooden lip.
+ let start=held.g.position,v=held.v,dir=forward();
+ let t=(trough.z-start.z)/dir.z;
+ if(power<.25&&dir.z>.38&&t>-.08&&t<1.98&&abs(start.x+t*dir.x-trough.x)<1.69){
+  let flight=.62;
+  v.set(t*dir.x/flight,(trough.y+.84-start.y)/flight+4.905*flight,t*dir.z/flight);
+  held.toTable=true
+ }
  held.spin.multiplyScalar(1+.7*power);held.offered=true;
  held=null;down=false;chew=hint=0;kick=.48+.42*power;sound(420+220*power,180,.16+.09*power)
 }
@@ -5908,6 +6123,7 @@ function view(dt=.016){
 function select(){
  let best=null,score=Infinity;
  for(let o of roots){
+ if(o.state==='served'){o.g.visible=true;continue}
  if(o===held||o.state==='carried'||o.state==='flying')continue;
  if(o.state==='rooted'&&o.g.visible&&o!==pulling){
   let breeze=sin(elapsed*2.1+o.x*.94+o.z*.45);
@@ -5924,6 +6140,7 @@ function select(){
  if(o.state==='loose'&&o.justPulled>elapsed&&d<4.84)cost-=3;
  if(cost<score){score=cost;best=o}
  }
+ if(nearBell())best=null;
  if(pulling)best=pulling;
  if(best!==focus){outline(focus,false);outline(best,true);focus=best}
 }
@@ -6015,6 +6232,7 @@ function finishThrow(){
  if(chargeStart!==null){let power=throwPower();chargeStart=null;drop(power)}
 }
 function interact(){
+ if(nearBell()){if(!active||navigator.userActivation?.isActive)ready();ringDinner();return}
  if(!focus||held||airborne||rollTime>=0)return;
  if(!active)ready();
  if(focus.state==='loose')pickup(focus);
@@ -6069,18 +6287,19 @@ window.addEventListener('blur',reset);
 function hud(){
  if(focus?.lines)for(let line of focus.lines)line.visible=!$('hud').hidden;
  let charging=chargeStart!==null;
- let a=charging||focus||(held&&down),frac=charging?throwPower():pulling?pull:held&&down?chew/biteTime:0;
+ let ringing=nearBell();
+ let a=ringing||charging||focus||(held&&down),frac=charging?throwPower():pulling?pull:held&&down?chew/biteTime:0;
  $('dot').style.display=a||rollTime>=0?'none':'';$('hoof').style.display=a?'':'none';
  $('progress').style.display=frac?'':'none';$('progress').setAttribute('stroke-dasharray',frac?frac*100+' 101':'0 101');
- let anchor=focus?focus.g.position.clone().add(new V(0,focus.state==='rooted'?1.02:.65,0)):held&&down?mouth.getWorldPosition(new V()).add(new V(0,.45,0)):null;
+ let anchor=ringing?bell.position.clone().add(new V(0,2,0)):focus?focus.g.position.clone().add(new V(0,focus.state==='rooted'?1.02:.65,0)):held&&down?mouth.getWorldPosition(new V()).add(new V(0,.45,0)):null;
  let cx=50,cy=charging?max(22,8500/innerHeight):50;
  if(anchor){
  anchor.project(camera);cx=clamp(50+anchor.x*50,10,90);cy=clamp(50-anchor.y*50,Math.max(14,6500/innerHeight),78);
  if(abs(cx-50)<18&&cy>23&&cy<73)cy=20
  }
  if(touch){
-   $('use').hidden=!held&&!focus;$('toss').hidden=!held;
-   let verb=held?'啃食':focus?.state==='loose'?'叼起':'拔出';
+   $('use').hidden=!held&&!focus&&!ringing;$('toss').hidden=!held;
+   let verb=ringing?'敲铃':held?'啃食':focus?.state==='loose'?'叼起':'拔出';
    if($('verb').textContent!==verb)$('verb').textContent=verb;
    if(focus&&innerHeight>innerWidth){cx=clamp(cx,17,83);cy=clamp(cy,24,58)}
    else if(a){cx=50;cy=max(22,(!active||hint>0?124:85)*100/innerHeight)}
@@ -6092,6 +6311,7 @@ function hud(){
  if(touch)label=charging?(frac===1?'已蓄满，松手丢出':'蓄力中，松手丢出'):focus?(focus.state==='rooted'?'长按拔出':'点击叼起'):'';
  if(focus?.food&&focus.state==='rooted')label=(touch?'长按拔出':'长按 <kbd>E</kbd> 拔出')+focus.food.name;
  else if(focus?.food)label=(touch?'点击叼起':'<kbd>E</kbd> 叼起')+focus.food.name;
+ if(ringing)label=(touch?'点击':'<kbd>E</kbd> ')+'敲铃开饭 · '+trough.slots.filter(Boolean).length+'/5';
  if($('action').innerHTML!==label)$('action').innerHTML=label;
  let tip=!charging&&hint>0&&$('guide').style.opacity!=='1'?'长按 <kbd>左键</kbd> 啃食　轻按 <kbd>Q</kbd> 丢出，长按蓄力':'';
  if(touch&&tip)tip='长按啃食　轻点丢出，长按蓄力';
@@ -6193,6 +6413,7 @@ function move(dt){
  body.rotation.z=.045*bob*stride-.012*turnRate+.024*pull*sin(elapsed*46);
  body.scale.set(1+.04*bite-.46*squash,1+.009*s-.044*pull+squash,1-.065*bracePull-.32*squash);
  if(rollTime<0)poseSkin(bob);else stride=0;
+ if(!airborne&&!onRock)trackFeet(player.userData,player,rollTime<0?travelled:0,1);
  if(!airborne&&rollTime<0)mudSteps(player.userData,player,travelVelocity.length(),dt,1);
  let openness=pull>.44||bite>.69?.1:clamp(abs((elapsed+1)%4.1-2)*13,.085,1);
  for(let eye of eyes)eye.scale.set(1,openness,.34+.66*openness);
@@ -6263,13 +6484,14 @@ function offerFood(o){
  }
 }
 const carryPose=new T.Quaternion().setFromAxisAngle(new V(0,0,1),-PI/2);
-function takeFood(pig){
+function takeFood(pig,dining=false){
+ pig.dining=dining;
  let o=pig.target;
  o.slide=null;
  if(o===focus){outline(o,false);focus=null}
  pig.target=null;pig.snack=o;pig.snackAge=0;pig.firstBite=o.bites;
- pig.reserving=pig.followUntil>elapsed;
- pig.biteAt=pig.reserving?max(elapsed+.58,pig.followUntil-RESERVE_CHEW_SECONDS+.29):elapsed+2.6;
+ pig.reserving=!dining&&pig.followUntil>elapsed;
+ pig.biteAt=dining?elapsed+.78:pig.reserving?max(elapsed+.58,pig.followUntil-RESERVE_CHEW_SECONDS+.29):elapsed+2.6;
  o.state='carried';o.g.visible=true;
  if(o.leaves)o.leaves.rotation.set(0,0,0);
  pig.mouth.position.y=biteHeight(o);
@@ -6298,7 +6520,17 @@ function nibble(pig,dt){
   sound(3900,0,.14,true,.11);sound(230,92,.095)
  }
  if(++o.bites===(o.food?.stages||portions).length){
-  pig.mouth.remove(g);consumed(o);pig.snack=null;pig.reserving=false;recruit(pig)
+  pig.mouth.remove(g);consumed(o);pig.snack=null;pig.reserving=false;if(pig.dining){
+   // A vacant place can serve a waiting plate if its original visitor is blocked.
+   let p=pig.root.position;
+   let extra=trough.slots.find(item=>item&&abs(item.g.position.x-p.x)<2.25&&
+    !herd.some(q=>q.visit?.plate===item&&q.root.position.distanceTo(item.g.position)<2.55));
+   leaveTable(pig);
+   if(extra&&elapsed-trough.ringAt<13){
+    for(let q of herd)if(q.visit?.plate===extra)leaveTable(q);
+    pig.visit={spot:new V(extra.g.position.x,0,trough.z-.49-.84*pig.root.scale.x),plate:extra,until:elapsed+6,pause:0}
+   }
+  }else recruit(pig)
  }else showPortion(o)
 }
 const FOLLOW_SECONDS=300;
@@ -6357,16 +6589,19 @@ function walkHerd(dt){
    pig.followUntil=0;pig.running=pig.closing=false;pig.followSpeed=0;pig.detour=null;
    pig.home.copy(p);goal.copy(p);pig.wait=.3
   }
-  let seeking=pig.target,following=!seeking&&(pig.reserving||pig.followUntil>elapsed&&!pig.snack);
+  tableStep(pig,dt);
+  let visit=pig.visit;
+  if(visit||pig.depart>elapsed)pig.watching=false;
+  let seeking=pig.target,following=!visit&&!seeking&&(pig.reserving||pig.followUntil>elapsed&&!pig.snack);
   let hesitating=seeking&&pig.seekTime<pig.pauseBeforePickup;
-  let staying=following||pig.watching||pig.snack||seeking;
+  let staying=visit||following||pig.watching||pig.snack||seeking;
   if(!staying)pig.wait-=dt;
   if(!staying&&pig.wait<=0&&hypot(goal.x-p.x,goal.z-p.z)<.12)wander(pig);
-  let dest=seeking?seeking.g.position:following?player.position:goal;
+  let dest=visit?(visit.route?.at(-1)||visit.spot):seeking?seeking.g.position:following?player.position:goal;
   let dx=dest.x-p.x,dz=dest.z-p.z,d=hypot(dx,dz);
-  let aim=following?pursuitAngle(pig,dx,dz,d):!seeking&&pig.watching?Math.atan2(toX,toZ):Math.atan2(dx,dz);
+  let aim=visit&&visit.pause?Math.atan2((visit.plate?.g.position.x??trough.x)-p.x,trough.z-p.z):visit?.route?.length?Math.atan2(dx,dz):visit||following?pursuitAngle(pig,dx,dz,d):!seeking&&pig.watching?Math.atan2(toX,toZ):Math.atan2(dx,dz);
   let gap=Math.atan2(sin(aim-root.rotation.y),cos(aim-root.rotation.y));
-  if(!following&&!seeking&&!pig.watching&&(pig.wait>0||pig.snack))gap=0;
+  if(!visit&&!following&&!seeking&&!pig.watching&&(pig.wait>0||pig.snack))gap=0;
   let turn=clamp(gap*(1-Math.exp(-dt*(pig.watching?4.8:7))),-3.2*dt,3.2*dt);
   root.rotation.y+=turn;
   let lead=pig.watching?clamp((gap-turn)*.79,-.3,.3):clamp(gap*.12,-.12,.12);
@@ -6376,6 +6611,9 @@ function walkHerd(dt){
   if(following){
    speed=followPace(pig,d-.82*(root.scale.x-1),dt)*max(0,cos(gap));
    dx=sin(aim)*d;dz=cos(aim)*d
+  }
+  if(visit){
+   speed=visit.pause?0:min(2.5,d*9)*max(0,cos(gap));dx=sin(aim)*d;dz=cos(aim)*d
   }
   if(hesitating)speed=0;
   if(seeking&&!hesitating&&d<reach+.14*root.scale.x+.08&&abs(gap)<.32){
@@ -6392,18 +6630,20 @@ function walkHerd(dt){
   }
   avoid(player.position,.85*(1+root.scale.x));
   for(let other of herd)if(other!==pig)avoid(other.root.position,.795*(root.scale.x+other.root.scale.x));
-  if(blocked||seeking||following){
+  if(blocked||seeking||following||visit){
    for(let o of obstacles)avoid(o,o.r+(following?.65:.75)*root.scale.x);
    if(blocked)speed=0
   }
-  if(following){
+  if(following||visit){
    // Separation may redirect a follower, but never snap it across the scene.
    let delta=hypot(x-p.x,z-p.z),limit=7.65*dt;
    if(delta>limit){x=mix(p.x,x,limit/delta);z=mix(p.z,z,limit/delta)}
    speed=min(delta,limit)/max(.001,dt)
   }
   nudge(p,x-p.x,z-p.z,root.scale.x,dt,seeking);
+  let stepDistance=hypot(x-p.x,z-p.z);
   p.set(x,height(x,z),z);
+  trackFeet(pig,root,stepDistance,root.scale.x);
   if(blocked||!staying&&pig.wait<=0&&hypot(goal.x-x,goal.z-z)<.12){
    goal.copy(p);pig.wait=blocked?.35:1.2+Math.random()*3.4
   }
@@ -6426,7 +6666,7 @@ function walkHerd(dt){
   else head.rotation.z=0;
   let lookPitch=-Math.atan2(player.position.y+.76-p.y-.73*root.scale.y,rangeToPlayer);
   pig.tilt=mix(pig.tilt||0,pig.watching?clamp(lookPitch+Math.atan(slope),-.15,.15):0,1-Math.exp(-7*dt));
-  let dip=seeking?clamp(pig.lower/.19):pig.snack?clamp(1-pig.snackAge/.28):0;
+  let dip=visit?.pause ? .15 : seeking?clamp(pig.lower/.19):pig.snack?clamp(1-pig.snackAge/.28):0;
   torso.rotation.x+=pig.tilt*(1-dip)+.28*dip-.085*pig.chomp;
   pig.curl.rotation.x=.066+(.04+.2*w+.11*gallop)*sin(t-.52);
   for(let ear of pig.ears)ear.rotation.x=-.052+w*(.14+.085*gallop)*sin(2*t-.4);
@@ -6690,7 +6930,9 @@ function update(dt){
  elapsed+=dt;hint-=dt;kick=max(0,kick-dt*3);bite=max(0,bite-dt*3.6);
  move(dt);view(dt);emote(playPreview(dt));swayTrees(dt);
  if(!airborne&&!pulling)nudge(player.position,player.position.x-previousPosition.x,player.position.z-previousPosition.z,1,dt);
- walkHerd(dt);
+ walkHerd(dt);tracks.fade(dt);
+ let bellTime=elapsed-trough.ringAt;
+ chime.rotation.z=bellTime<1.25?.68*sin(bellTime*22)*Math.exp(-3.25*bellTime):0;
  for(let o of roots)slideFood(o,dt);
  for(let o of wholeMelons){
   slideFood(o,dt);
