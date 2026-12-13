@@ -5941,12 +5941,11 @@ const features=eyes.map((eye,i)=>{
  function line(parent,material,points,width){
   tube(parent,material,points.map(([x,y])=>[side*x,y,faceZ(side*x,y)+.006]),width)
  }
- let cheek=group(face),brow=group(face),angry=group(face),softEye=group(face);
+ let cheek=group(face),brow=group(face),softEye=group(face);
  for(let j=0;j<3;j++){
   let x=.255+j*.027;line(cheek,blushMat,[[x,-.107],[x+.013,-.072]],.008)
  }
  line(brow,ink,[[.155,.132],[.18,.127],[.218,.106],[.249,.098]],.011);
- line(angry,ink,[[.141,.05],[.181,.069],[.225,.096],[.271,.12]],.016);
  line(softEye,ink,[[.171,.003],[.192,-.009],[.218,-.014],[.241,-.01],[.26,.003]],.012);
  let tear=group(face),spark=group(anchor),wet=group(anchor);
  const spiral=group(anchor,0,0,.018);
@@ -5963,8 +5962,8 @@ const features=eyes.map((eye,i)=>{
  for(let [x,y,r] of [[-.012,.013,.027],[.021,-.015,.012]]){
   ball(spark,glint,x,y,.056,r,r*.29,.005);ball(spark,glint,x,y,.056,r*.29,r,.005)
  }
- for(let node of [anchor,cheek,brow,angry,softEye,tear])node.traverse(m=>{m.castShadow=false});
- return {side,cheek,brow,angry,softEye,tear,spark,wet,spiral}
+ for(let node of [anchor,cheek,brow,softEye,tear])node.traverse(m=>{m.castShadow=false});
+ return {side,cheek,brow,softEye,tear,spark,wet,spiral}
 });
 function chooseMood(index){
  mood=index;moodStart=elapsed;moodUntil=elapsed+(index===7?2.15:5);$('moods').hidden=true
@@ -5991,11 +5990,13 @@ const previewClips=[
    flap:-.19*load+.31*air-.13*settle,tail:-.20*rush,eyes:pulse(t,0,.042,.44,.605)}
  }},
  {seconds:.90,pose(t){
-  let flinch=pulse(t,0,.045,.045,.141),sink=pulse(t,.035,.21,.49,.817);
-  let fold=pulse(t,.044,.175,.31,.628),quiver=.026*sin(39*t)*sink;
-  return {z:-.14*flinch-.082*sink,pitch:-.135*flinch+.127*fold+.028*sink,
-   bank:quiver,squash:.172*sink,stretch:-.068*sink,fold:.078*fold,
-   flap:-.072*sink+.134*flinch+quiver,tail:-.30*sink,eyes:-pulse(t,0,.06,.62,.805)}
+  // The chest recoils before the hips settle over the braced hind feet.
+  let tuck=pulse(t,0,.105,.29,.734),back=pulse(t,.025,.184,.355,.841);
+  let sink=pulse(t,.064,.212,.31,.649),flinch=pulse(t,0,.062,.062,.189);
+  let quiver=.019*sin(39*t)*sink;
+  return {z:-.085*tuck-.192*back,pitch:-.093*flinch+.034*sink,
+   bank:quiver,squash:.142*sink,stretch:-.152*tuck-.038*back,brace:back,
+   flap:-.072*sink+.16*flinch+quiver,tail:-.30*sink,eyes:-pulse(t,0,.041,.683,.814)}
  }},
  {seconds:1.30,pose(t){
   let ready=pulse(t,0,.065,.065,.19),load=pulse(t,.055,.214,.415,.59);
@@ -6075,7 +6076,7 @@ function playPreview(dt){
   previewButtons[preview.index].classList.remove('playing');
   preview=null;return null
  }
- const {y=0,z=0,pitch=0,bank=0,squash=0,stretch=0,fold=0,reach=0,flap=0,tail:sway=0,eyes:lid=0,rays=0}=clip.pose(t);
+ const {y=0,z=0,pitch=0,bank=0,squash=0,stretch=0,fold=0,reach=0,brace=0,flap=0,tail:sway=0,eyes:lid=0,rays=0}=clip.pose(t);
  previewLayer.rotation.set(pitch,0,bank);
  previewLayer.scale.set(1+.42*squash,1-squash,1+stretch);
  previewLayer.position.set(0,y-fold*.76,z);
@@ -6084,22 +6085,25 @@ function playPreview(dt){
   let w=legWeights[j];if(!w)continue;
   let k=j*3,front=rest[k+2];
   pos.array[k+1]+=w*(fold+pitch*front);
-  pos.array[k+2]+=w*(reach*(front>0?1:.58)-fold*front)
+  pos.array[k+2]+=w*(reach*(front>0?1:.58)-fold*front+brace*(front>0?.235:.203))
  }
  pos.needsUpdate=true;
  for(let i=0;i<2;i++){
   ears[i].hinge.rotation.x-=flap;
   ears[i].hinge.rotation.z+=ears[i].side*.14*min(0,lid);
+  setLid(i,lid)
+ }
+ tail.rotation.x+=sway;
+ if(rays>0)drawBurst(t,rays);
+ return 0
+}
+function setLid(i,lid){
   let eye=eyes[i],mask=previewEyes[i],amount=abs(lid);
   mask.visible=amount>.4;eye.children[0].visible=!mask.visible;
   mask.quaternion.copy(eye.quaternion);
   mask.rotateZ((i?1:-1)*lid*.51);
   mask.scale.set(1,.76+.24*amount,1);
   eye.scale.y=1-amount
- }
- tail.rotation.x+=sway;
- if(rays>0)drawBurst(t,rays);
- return 0
 }
 function emote(expression){
  let m=rollTime>=0?(rollTime>.74&&rollTime<1.93?1:0):held&&down||bite>.02?2:elapsed<moodUntil&&mood?mood:airborne?5:0;
@@ -6107,26 +6111,26 @@ function emote(expression){
  shownMood=m;
  let munch=m===2?.5-.5*cos((held&&down?chew/biteTime:elapsed*2.55)*tau):0;
  for(let i=0;i<2;i++){
-  let {side,cheek,brow,angry,softEye,tear,spark,wet,spiral}=features[i],eye=eyes[i];
+  let {side,cheek,brow,softEye,tear,spark,wet,spiral}=features[i],eye=eyes[i];
+  if(m===6)setLid(i,1);
   eye.children[0].visible=!previewEyes[i].visible&&m!==1&&m!==2&&m!==4&&m!==7;
   spiral.visible=m===7;
   if(m===7)spiral.rotation.z=side*.58*sin((elapsed-moodStart)*4.6);
   lids[i].visible=m===1;softEye.visible=m===2||m===4;
-  cheek.visible=m===1||m===2||m===5||m===6;
-  brow.visible=m===3||m===4;angry.visible=m===6;
+  cheek.visible=m===1||m===2||m===5;
+  brow.visible=m===3||m===4;
   spark.visible=m===5;tear.visible=wet.visible=m===3;
   if(m===1||m===3||m===5)eye.scale.setScalar(m===5?1.12:1);
   if(m===3){
    let f=(elapsed*1.18+i*.5)%1,x=.23*side,y=-.061-.163*f*f;
    tear.position.set(x,y,faceZ(x,y)+.013);tear.scale.setScalar(sin(PI*f)**.5)
   }
-  if(m===6)eye.scale.y*=.74;
-  ears[i].hinge.rotation.x+=m===3||m===4?.14:m===5?-.095:m===6?-.06:0
+  ears[i].hinge.rotation.x+=m===3||m===4?.14:m===5?-.095:0
  }
  muzzle.scale.set(1+.069*munch,1-.046*munch,1);
- muzzle.position.y+=.022*munch+(m===6?.005*sin(28*elapsed):0);
+ muzzle.position.y+=.022*munch;
  if(rollTime<0){
-  body.rotation.x+=m===4?.085:m===3?.046:m===5?-.034:m===6?.028:0;
+  body.rotation.x+=m===4?.085:m===3?.046:m===5?-.034:0;
   if(m===5)tail.rotation.y+=.15*sin(22*elapsed);
   if(m===4)tail.rotation.x-=.18
  }
