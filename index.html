@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="zh-CN" translate="no">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>猪猪的草坡 · Piggy Meadow</title>
@@ -13,7 +13,8 @@ kbd{background:#fffdf1;color:#35493a;text-shadow:none;border-radius:6px;padding:
 #action{top:calc(50% + 30px);background:#192b2b91;border-radius:18px;padding:4px 11px}
 #action:empty{display:none}#tip{bottom:12%}
 
-body{touch-action:none;overscroll-behavior:none;-webkit-user-select:none;-webkit-touch-callout:none}
+html,body{overscroll-behavior-y:none}
+body,canvas,#hud *,#pad *,#closet *{touch-action:none;-webkit-touch-callout:none;-webkit-user-select:none;user-select:none;-webkit-user-drag:none}
 #pad{display:none}
 .touch #pad{display:block;position:fixed;inset:max(8px,env(safe-area-inset-top)) max(20px,env(safe-area-inset-right)) max(24px,env(safe-area-inset-bottom)) max(20px,env(safe-area-inset-left));pointer-events:none;--unit:clamp(56px,17vmin,72px)}
 #pad button,#stick{position:absolute;bottom:0;pointer-events:auto;touch-action:none;display:flex;align-items:center;justify-content:center;flex-direction:column;color:#fffef1;border-radius:50%;border:2px solid #fffde6b3;background:#163c33a1;box-shadow:0 3px 10px #1a3e342e,inset 0 1px 6px #ffffea21;-webkit-tap-highlight-color:transparent}
@@ -35,8 +36,8 @@ body{touch-action:none;overscroll-behavior:none;-webkit-user-select:none;-webkit
 .touch #action{font-size:13px}
 .touch #aim{width:38px;height:38px}
 @media(max-width:360px){.touch #pad{--unit:52px;left:12px;right:12px}}
-#smile,#moods{position:absolute;pointer-events:auto;top:max(14px,env(safe-area-inset-top));left:max(14px,env(safe-area-inset-left));border:1px solid #fff9dc9e;background:#193630ad;color:#fffdf1;border-radius:22px}
-#smile{width:44px;height:44px;display:grid;place-items:center;cursor:pointer}
+#smile,#moods,#fullscreen{position:absolute;pointer-events:auto;top:max(14px,env(safe-area-inset-top));left:max(14px,env(safe-area-inset-left));border:1px solid #fff9dc9e;background:#193630ad;color:#fffdf1;border-radius:22px}
+#smile,#fullscreen{width:44px;height:44px;display:grid;place-items:center;cursor:pointer}
 #moods{top:max(65px,calc(env(safe-area-inset-top) + 51px));padding:6px;display:grid;grid-template-columns:repeat(2,1fr);gap:3px}
 #moods[hidden]{display:none}
 #moods button{color:inherit;font:600 14px system-ui;border:0;background:transparent;padding:11px;border-radius:16px;cursor:pointer}
@@ -44,13 +45,13 @@ body{touch-action:none;overscroll-behavior:none;-webkit-user-select:none;-webkit
 #moods button{white-space:nowrap}
 #hud:has(#moods:not([hidden])) :is(#guide,#tip,#aim,#action){visibility:hidden}
 @media(orientation:landscape) and (max-height:520px){
- .touch #moods{top:12px;left:max(74px,calc(env(safe-area-inset-left) + 58px));grid-template-columns:repeat(4,1fr);background:#17362eee}
+ .touch #moods{top:max(12px,env(safe-area-inset-top));left:calc(max(14px,env(safe-area-inset-left)) + 104px);grid-template-columns:repeat(4,1fr);background:#17362eee}
  .touch #moods button{padding:11px 7px}
 }
 @media(max-width:360px){.touch #guide,.touch #tip{letter-spacing:-.4px;padding:4px 6px}}
 @media(max-width:395px){.touch #guide,.touch #tip{font-size:11px;left:56%}}
 #previews{position:absolute;display:flex;gap:6px;top:max(14px,env(safe-area-inset-top));right:max(14px,env(safe-area-inset-right));pointer-events:auto}
-#previews button{display:flex;align-items:center;justify-content:center;gap:5px;min-height:44px;padding:0 13px;border:1px solid #fff9dcb0;border-radius:24px;background:#193630b8;color:#fffef1;font:650 14px system-ui;cursor:pointer;white-space:nowrap;touch-action:manipulation}
+#previews button{display:flex;align-items:center;justify-content:center;gap:5px;min-height:44px;padding:0 13px;border:1px solid #fff9dcb0;border-radius:24px;background:#193630b8;color:#fffef1;font:650 14px system-ui;cursor:pointer;white-space:nowrap;touch-action:none}
 #previews button::before{content:"";border-left:7px solid currentColor;border-top:5px solid transparent;border-bottom:5px solid transparent}
 #previews button.playing,#previews button:active{color:#354727;background:#fff2be}
 #hud:has(#moods:not([hidden])) #previews{visibility:hidden}
@@ -87,11 +88,31 @@ body{touch-action:none;overscroll-behavior:none;-webkit-user-select:none;-webkit
  #pad #crouch{right:calc(3 * var(--unit) + 39px);bottom:calc(var(--unit) + 12px)}
 }
 @media(min-aspect-ratio:6/5) and (min-width:480px) and (max-width:549px){.touch #pad{--unit:56px}}
+@media(max-width:479px) and (max-height:479px){
+ .touch #moods{left:max(14px,env(safe-area-inset-left));top:max(65px,calc(env(safe-area-inset-top) + 51px));grid-template-columns:repeat(4,1fr);background:#17362eee}
+ .touch #moods button{font-size:12px;padding:8px 2px}
+}
+@media(max-width:479px) and (max-height:360px){
+ .touch #moods{padding:3px}
+ .touch #moods button{padding:3px 2px;line-height:1.4}
+}
 body:not(.touch) #guide{width:max-content;max-width:96%;white-space:normal;text-align:center;line-height:2.1}
 #guide span{display:inline-block;white-space:nowrap}
+#fullscreen{left:calc(max(14px,env(safe-area-inset-left)) + 52px);touch-action:none;-webkit-tap-highlight-color:transparent}
+#fullscreen svg{width:26px;height:26px;stroke:currentColor;stroke-linecap:round;stroke-linejoin:round;stroke-width:2;fill:none}
+#fullscreen[aria-pressed=false] path:last-child,#fullscreen[aria-pressed=true] path:first-child{display:none}
+#fullscreen:active{background:#ffeaa5;color:#253f32}
+#fullscreen:focus-visible{outline:3px solid #ffeeb7;outline-offset:2px}
+#fullTip{position:absolute;top:max(67px,calc(env(safe-area-inset-top) + 54px));left:50%;transform:translateX(-50%);width:max-content;max-width:90%;text-align:center;font-size:13px;padding:7px 14px;border-radius:20px;background:#193630e8}
+#hud:has(#moods:not([hidden])) #fullTip{display:none}
+#hud:has(#fullTip:not([hidden])) :is(#guide,#tip,#aim,#action){visibility:hidden}
+@media(max-width:465px){
+ body:not(.touch) #previews{display:grid;grid-template-columns:repeat(2,1fr)}
+ body:not(.touch) #fullTip{top:max(115px,calc(env(safe-area-inset-top) + 102px))}
+}
 body.dressing :is(#hud,#pad){display:none}
 #closet:not([hidden]){position:fixed;left:50%;bottom:max(5%,env(safe-area-inset-bottom),14px);transform:translateX(-50%);display:flex;align-items:center;gap:5px;padding:7px;border-radius:36px;background:#173b32ed;border:1px solid #fffae29e;box-shadow:0 5px 20px #24301f40;white-space:nowrap;color:#fffdf1}
-#closet button{height:48px;min-width:48px;color:inherit;border:0;background:#ffffff21;border-radius:28px;display:flex;align-items:center;justify-content:center;padding:0 11px;cursor:pointer;touch-action:manipulation;font:inherit}
+#closet button{height:48px;min-width:48px;color:inherit;border:0;background:#ffffff21;border-radius:28px;display:flex;align-items:center;justify-content:center;padding:0 11px;cursor:pointer;touch-action:none;font:inherit}
 #closet button:active{transform:scale(.95)}
 #closet button:focus-visible{outline:3px solid #fff7c3;outline-offset:1px}
 #closet svg{width:19px;height:19px;stroke:currentColor;stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round;fill:none}
@@ -134,6 +155,10 @@ body.dressing :is(#hud,#pad){display:none}
 <circle id="progress" cx="24" cy="24" r="22" fill="none" stroke="#fffac7" stroke-width="3" stroke-linecap="round" pathLength="100" stroke-dasharray="0 101" transform="rotate(-90 24 24)"/>
 </svg>
 <div id="action"></div><div id="tip"></div><div id="guide"></div>
+<button id="fullscreen" type="button" title="进入全屏" aria-label="进入全屏" aria-pressed="false" aria-keyshortcuts="Alt+Enter">
+ <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5m6 0h5v5M4 15v5h5m6 0h5v-5"/><path d="M9 4v5H4m11-5v5h5M4 15h5v5m6 0v-5h5"/></svg>
+</button>
+<div id="fullTip" role="status" hidden></div>
 <button id="smile" title="表情 B" aria-label="表情"><svg width="28" height="28" viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="14" cy="14" r="11"/><path d="M9 11v1m10-1v1M9 17q5 6 10 0"/></svg></button>
 <div id="moods" hidden></div>
 <div id="previews" role="group" aria-label="动作预览">
@@ -4420,6 +4445,54 @@ function resize(){
  camera.aspect=width/height;camera.updateProjectionMatrix();renderer.setSize(width,height)
 }
 resize();window.addEventListener('resize',resize);
+// Fullscreen the document so both the 3D scene and the touch controls stay visible.
+{
+ const root=document.documentElement,button=$('fullscreen'),tip=$('fullTip');
+ let pending=null,timeout,notice;
+ const isFull=()=>!!(document.fullscreenElement||document.webkitFullscreenElement||document.webkitIsFullScreen);
+ function sync(){
+  let full=isFull(),label=full?'退出全屏':'进入全屏';
+  button.setAttribute('aria-pressed',String(full));button.setAttribute('aria-label',label);
+  button.title=touch?label:label+'（Alt + Enter）';
+  if(pending===full){
+   pending=null;clearTimeout(timeout)
+  }
+  tip.hidden=true;
+  if(renderer.domElement.clientWidth!==innerWidth||renderer.domElement.clientHeight!==innerHeight)resize()
+ }
+ function failed(){
+  if(pending===null)return;
+  let enter=pending;
+  sync();if(pending===null)return;
+  pending=null;clearTimeout(timeout);clearTimeout(notice);
+  tip.textContent=enter?'这里暂时无法全屏，可试用系统浏览器打开':'请用浏览器手势或 Esc 退出全屏';
+  tip.hidden=false;notice=setTimeout(()=>{tip.hidden=true},3600)
+ }
+ function toggle(){
+  if(pending!==null)return;
+  $('moods').hidden=true;tip.hidden=true;
+  const enter=pending=!isFull();
+  const method=enter?root.requestFullscreen||root.webkitRequestFullscreen:document.exitFullscreen||document.webkitExitFullscreen;
+  if(!method){failed();return}
+  // Keep the request in the click/keydown gesture, including legacy WebKit
+  // where the call returns void and only the native change event settles it.
+  timeout=setTimeout(failed,2500);
+  try{
+   let result=enter&&root.requestFullscreen?root.requestFullscreen({navigationUI:'hide'}):method.call(enter?root:document);
+   result?.then(sync,failed)
+  }catch{failed()}
+ }
+ button.onclick=()=>{button.blur();toggle()};
+ window.addEventListener('keydown',e=>{
+  if(!e.altKey||e.code!=='Enter'||e.ctrlKey||e.metaKey||e.shiftKey)return;
+  e.preventDefault();if(!e.repeat)toggle()
+ });
+ for(let event of ['fullscreenchange','webkitfullscreenchange'])document.addEventListener(event,sync);
+ for(let event of ['fullscreenerror','webkitfullscreenerror'])document.addEventListener(event,failed);
+ window.addEventListener('orientationchange',()=>setTimeout(sync,230));
+ window.addEventListener('pageshow',sync);
+ sync()
+}
 scene.fog=new T.FogExp2(0xb9e3f5,.010);
 function group(p=scene,x=0,y=0,z=0){let g=new T.Group();p.add(g);g.position.set(x,y,z);return g}
 const sphere=new T.SphereGeometry(1,32,24),pebble=new T.IcosahedronGeometry(1,0);
@@ -6917,7 +6990,11 @@ function drop(power=0){
 function eat(){
  gripRoll.v+=2.3;gripPitch.v-=2.9;bite=1;held.bites++;chew=0;
  burst(mouth.getWorldPosition(new V()),held.food?.crumb??0xff8531,7);sound(3900,0,.15,true,.17);sound(230,92,.105);
- if(held.bites===(held.food?.stages||portions).length){meals.set(held.kind,elapsed);mouth.remove(held.g);consumed(held);held=null;down=false;hint=0;return}
+ if(held.bites===(held.food?.stages||portions).length){
+  // Only the latest completed portions can count toward the next sprint.
+  meals.push(elapsed);if(meals.length>boostRule.count)meals.shift();
+  mouth.remove(held.g);consumed(held);held=null;down=false;hint=0;return
+ }
  showPortion(held);held.g.position.set(0,0,0)
 }
 document.addEventListener('pointerlockerror',()=>{$('guide').innerHTML='按住右键拖动视角　空嘴左键攻击';$('guide').style.opacity=1;setTimeout(()=>{$('guide').style.opacity=0},4000)});
@@ -7015,7 +7092,7 @@ function moveStick(x,y){
 // A tap completes one bow. Hold either input to stay low until release.
 const crouch=(()=>{
  const heldBy=new Set(),button=$('crouch');
- const lower=.16,hold=.39,rise=.20;
+ const lower=.065,hold=.085,rise=.08;
  let active=false,age=0,from=0;
  function free(){
   return !hiding&&!airborne&&!bed.load&&rollTime<0&&!pulling&&!preview&&!pendingPreviews.length&&chargeStart===null&&!down
@@ -7052,7 +7129,7 @@ function clearPads(){
  for(let b of $('pad').querySelectorAll('button'))b.classList.remove('pressed')
 }
 window.addEventListener('pointerdown',e=>{
- if(e.target.closest('#moods,#smile,#previews,#power,#closet'))return;
+ if(e.target.closest('#moods,#smile,#previews,#power,#closet,#fullscreen'))return;
  $('moods').hidden=true;
  if(e.pointerType==='mouse'||e.pointerType==='')return;
  if(!touch)touchMode(true);
@@ -7102,7 +7179,10 @@ function endTouch(e){
  if(f.id==='toss'){if(e.type==='pointerup')finishThrow();else chargeStart=null}
 }
 for(let event of ['pointerup','pointercancel','lostpointercapture'])window.addEventListener(event,endTouch);
-$('pad').oncontextmenu=e=>e.preventDefault();
+// Suppress only native long-press actions. Keep pointer capture, pinch and clicks intact.
+for(const region of [canvas,$('hud'),$('pad'),$('closet')]){
+ for(const type of ['contextmenu','selectstart','dragstart'])region.addEventListener(type,e=>e.preventDefault(),true)
+}
 document.addEventListener('visibilitychange',()=>{if(document.hidden)reset()});
 window.addEventListener('orientationchange',reset);
 function beginThrow(){
@@ -7140,7 +7220,6 @@ canvas.onmousedown=e=>{
  }
  if(!locked){lastCursor={x:e.clientX,y:e.clientY};drag=true}
 };
-canvas.oncontextmenu=e=>e.preventDefault();
 window.addEventListener('mouseup',e=>{drag=false;if(e.button===0)down=false});
 let lastCursor=null;
 function orbit(e){
@@ -7213,6 +7292,12 @@ function hud(){
  if(stack&&!touch){
   cx=clamp(cx,9700/innerWidth,100-9700/innerWidth);
   cy=max(cy,13000/innerHeight)
+ }
+ if(a&&!touch){
+  // Keep the target hint below either top toolbar, including a wrapped action row.
+  const x=cx*innerWidth/100;
+  const bar=x>=$('previews').offsetLeft-100?$('previews'):x<=$('fullscreen').offsetLeft+144?$('fullscreen'):null;
+  if(bar)cy=max(cy,(bar.offsetTop+bar.offsetHeight+65)*100/innerHeight)
  }
  $('aim').style.left=cx+'%';$('aim').style.top=cy+'%';
  $('action').style.left=cx+'%';$('action').style.top='calc('+cy+'% - 57px)';
@@ -8132,8 +8217,8 @@ const goldenWake=(()=>{
  }
  return {update,strip,get total(){return total}}
 })();
-const boostRule={kinds:3,window:60,duration:10,factor:1.45};
-const meals=new Map(),boostButton=$('power');
+const boostRule={count:3,window:60,duration:60,factor:1.45};
+const meals=[],boostButton=$('power');
 let boostUntil=0;
 const sparkles=group(player);
 for(let i=0;i<12;i++){
@@ -8142,16 +8227,18 @@ for(let i=0;i<12;i++){
 }
 sparkles.visible=false;
 function boostReady(){
- for(let [kind,at] of meals)if(elapsed-at>=boostRule.window)meals.delete(kind);
- return elapsed>=boostUntil&&meals.size>=boostRule.kinds
+ while(meals.length&&elapsed-meals[0]>=boostRule.window)meals.shift();
+ return elapsed>=boostUntil&&meals.length>=boostRule.count
 }
 function boostStatus(){
  let ready=boostReady(),left=boostUntil-elapsed;
- let state=left>0?'加速 '+Math.ceil(left)+'s':ready?'猪强化':'强化 '+meals.size+'/'+boostRule.kinds;
+ let progress=meals.length+'/'+boostRule.count;
+ let state=left>0?'加速 '+Math.ceil(left)+'s':ready?'猪强化':'强化 '+progress;
  if(boostButton.lastChild.nodeValue!==state){
   boostButton.lastChild.nodeValue=state;
   boostButton.setAttribute('aria-disabled',String(!ready));
-  boostButton.title=ready?'强化疾跑':boostRule.window+' 秒内吃完 '+boostRule.kinds+' 种食物';
+  boostButton.title=left>0?'疾跑加速还剩 '+Math.ceil(left)+' 秒':
+   boostRule.window+' 秒内吃完任意 '+boostRule.count+' 份食物（'+progress+'），可强化疾跑 '+boostRule.duration+' 秒';
   boostButton.classList.toggle('ready',ready);
   boostButton.classList.toggle('powered',left>0)
  }
@@ -8178,7 +8265,7 @@ function requestPreview(index){
  $('moods').hidden=true;
  if(index===2){
   if(!boostReady()||preview||pendingPreviews.length){button.blur();return}
-  meals.clear();boostUntil=elapsed+boostRule.duration;boostStatus()
+  meals.length=0;boostUntil=elapsed+boostRule.duration;boostStatus()
  }
  pendingPreviews.push(index);
  button.blur()
