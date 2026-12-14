@@ -54,8 +54,8 @@ function removePeer(a){
 function receivePose(a,p){
  if(!a||p.length!==42)return;
  p[0]=clamp(p[0],-149,149);p[1]=clamp(p[1],-50,50);p[2]=clamp(p[2],-149,149);
- p[21]=clamp(Math.round(p[21]),0,21);
- fillPads(a.pads,p[3],p[4],p[5],p[6],p[7],p[8],p[9],p[10],p[11],p[12],p[13]);
+ p[21]=clamp(Math.round(p[21]),0,41);
+ fillPads(a.pads,p[3],p[4],p[5],p[6],p[7],p[8],p[9],p[10],p[11],p[12],p[13],p[21]===37?.46:1);
  a.to=p;a.busy=!!(p[41]&1);a.packet=performance.now();
  if(!a.p){
   a.root.position.fromArray(p);a.root.rotation.y=p[3];a.p=p.slice()
@@ -67,13 +67,13 @@ function receivePose(a,p){
 const pads=()=>Array.from({length:10},()=>new V());
 const ownPads=pads(),rotation=new T.Euler(),hullRotation=new T.Quaternion(),yawRotation=new T.Quaternion();
 let movingUntil=-1;
-function fillPads(dst,yaw,x,y,z,rx,ry,rz,sx,sy,sz,bend){
+function fillPads(dst,yaw,x,y,z,rx,ry,rz,sx,sy,sz,bend,size){
  yawRotation.setFromAxisAngle(upAxis,yaw);
  hullRotation.setFromEuler(rotation.set(rx,ry,rz)).premultiply(yawRotation);
  const px=x*cos(yaw)+z*sin(yaw),pz=z*cos(yaw)-x*sin(yaw);
  function pad(i,u,v,w,r){
   const a=dst[i].set(u*sx,v*sy,w*sz).applyQuaternion(hullRotation);
-  a.x+=px;a.y+=y;a.z+=pz;a.radius=r
+  a.x+=px;a.y+=y;a.z+=pz;a.multiplyScalar(size);a.radius=r*size
  }
  // Short overlapping rounded sections keep the side smooth and leave
  // enough room to brush past another pig's flank.
@@ -93,7 +93,7 @@ function contact(p,prev,turn,y,dt){
   if(x*x+z*z>16||abs(y-a[1])>2.7){other.overlapAt=null;continue}
   if(!built){
    const b=body.position,r=body.rotation,s=body.scale;
-   fillPads(ownPads,heading,b.x,b.y,b.z,r.x,r.y,r.z,s.x,s.y,s.z,bend);
+   fillPads(ownPads,heading,b.x,b.y,b.z,r.x,r.y,r.z,s.x,s.y,s.z,bend,player.scale.x);
    built=true
   }
   let depth=0,nx=0,nz=0;
@@ -156,7 +156,7 @@ function showPeer(a,dt){
  if(!root.visible)return;
  body.position.fromArray(p,4);body.rotation.set(p[7],p[8],p[9]);body.scale.fromArray(p,10);
  const state={bend:p[13],stride:p[14],phase:p[15],airPose:p[16],crouch:{amount:p[17],drop:.067*p[17],pitch:.074*p[17]},
-  rollTime:p[18],mood:p[20],hiding:{tuck:p[36]},bracePull:p[34],dipPull:p[35],turnRate:0};
+  rollTime:p[18],rise:p[19],mood:p[20],hiding:{tuck:p[36]},bracePull:p[34],dipPull:p[35],turnRate:0};
  const id=p[21];
  if(coat.back.mud!==p[37]||coat.back.earth!==p[38]||coat.belly.mud!==p[39]||coat.belly.earth!==p[40]){
   coat.back.mud=p[37];coat.back.earth=p[38];coat.belly.mud=p[39];coat.belly.earth=p[40];
@@ -183,7 +183,7 @@ function showPeer(a,dt){
  poseExpression(p[20],a,{rollTime:p[18],moodStart:0});
  a.wardrobe.update(dt,state,a.busy);
  if(dist<30**2){
-  projected.set(0,.99,0);body.localToWorld(projected);projected.project(camera);
+  projected.set(0,id===39&&!roll?1.77:.99,0);body.localToWorld(projected);projected.project(camera);
   if(projected.z<1&&projected.z>0&&abs(projected.x)<.91&&abs(projected.y)<.91){
    a.label.hidden=false;
    a.label.style.left=((1+projected.x)*50)+'%';a.label.style.top=((1-projected.y)*50)+'%'
