@@ -4561,6 +4561,7 @@ function poseSkin(bob){
  let age=elapsed-moodStart;
  let tilt=puzzled?.165*T.MathUtils.smoothstep(age,0,.33)*T.MathUtils.smoothstep(moodUntil-elapsed,0,.3):0;
  face.rotation.set(0,bend,tilt);
+ let tuck=hiding?.tuck||0;
  let lift=cos(phase),twist=turnRate/10,reach=footArc(bob)*(1-.64*abs(twist));
  let nod=stride*.038*bob+.158*dipPull,roll=stride*.045*bob;
  let heave=stride*(.023-.031*cos(phase*2))-.049*dipPull-.065*bracePull;
@@ -4578,6 +4579,9 @@ function poseSkin(bob){
  }
  xyz[i]=u;xyz[i+1]=v;
  xyz[i+2]=z*c-x*s+step*reach-leg*(z*.105*airPose+nod*y)+leg*(z>0?.292:.1)*bracePull;
+ if(tuck&&leg&&z>0){
+  xyz[i+2]-=.38*leg*tuck;xyz[i+1]+=.11*leg*tuck
+ }
  norm[i]=nx;norm[i+1]=ny;
  norm[i+2]=baseNormals[i+2]*c-baseNormals[i]*s
  }
@@ -5045,11 +5049,11 @@ function fruitPart(geo,tone,x,y,z,w,h,d,rz=0){
  let part=[dummy.matrix.clone(),color(tone)];
  batches.get(geo).push(part);return part
 }
-function hangApples(tree,hash){
+function hangApples(tree,hash,home){
  let {x,y,z,s,canopy}=tree;orchards.push(tree);
  let vertices=[],pos=crown.attributes.position;
  for(let [matrix] of canopy)for(let i=0;i<pos.count;i++)vertices.push(new V().fromBufferAttribute(pos,i).applyMatrix4(matrix));
- let count=x===-7&&z===6?4:2+floor(hash*100)%3;
+ let count=home?4:2+floor(hash*100)%3;
  let ray=new T.Ray(new V(),new V(0,1,0)),hit=new V();
  for(let i=0;i<count;i++){
   let a=hash*tau+i*tau/count+.18*sin(i*5),u,v,low=Infinity;
@@ -5070,7 +5074,7 @@ function hangApples(tree,hash){
   tree.fruit.push(pieces)
  }
 }
-function tree(x,z,s){
+function tree(x,z,s,home=false){
  let y=height(x,z),h=4.45*s;
  obstacles.push({x,z,r:.34*s,h:h*1.6});
  add(trunk,0x79472e,x,y+h*.44,z,.395*s,h*1.2,.395*s,range(-.04,.04));
@@ -5088,11 +5092,13 @@ function tree(x,z,s){
  let entry=registerTree(x,y,z,s,batches.get(crown).slice(-8),tone);
  entry.wood=batches.get(trunk).slice(-5);entry.block=obstacles.at(-1);
  let hash=abs(sin(x*47.23+z*19.47)*921.27)%1;
- if(max(abs(x),abs(z))<=149&&tone===0x42883c&&s>=1&&(hash<.26||(x===-7&&z===6))){
-  hangApples(entry,hash)
+ if(home||(max(abs(x),abs(z))<=149&&tone===0x42883c&&s>=1&&hash<.26)){
+  hangApples(entry,hash,home)
  }
 }
-for(let [x,z,s] of [[-7,6,1.18],[8,4,.94],[13,10,1.25],[-13,12,1],[6,-9,1.15],[-9,-7,.8]])tree(x,z,s);
+// Leave room for the haystack inside the rail and keep the apple tree accessible.
+tree(-10.95,7.8,1.18,true);
+for(let [x,z,s] of [[8,4,.94],[13,10,1.25],[-13,12,1],[6,-9,1.15],[-9,-7,.8]])tree(x,z,s);
 for(let i=0;i<690;i++){
  let x=range(-157,157),z=range(-157,157);
  if(hypot(x,z)<16||sin(x*.087)+cos(z*.11)<-.67)continue;
@@ -5164,15 +5170,24 @@ function farmPart(geo,c,x,y,z,w,h,d,ry=0,rz=0,rx=0){
  batches.get(geo).push([dummy.matrix.clone(),color(c)])
 }
 function postObstacle(x,z,r,h,rail=false){obstacles.push({x,z,r,h,rail})}
+// Round over the long edges of the timbers, without moving the rails or gates.
+const upright=new T.BoxGeometry(1,1,1,3,1,3);
+const bevel=a=>Math.sign(a)*(abs(a)>.4?.468:.397);
+for(let p=upright.attributes.position,i=0;i<p.count;i++){
+ p.setXYZ(i,bevel(p.getX(i)),p.getY(i),bevel(p.getZ(i)))
+}
+upright.computeVertexNormals();
+const plank=upright.clone().rotateZ(PI/2),peg=new T.CylinderGeometry(1,1,1,8);
 function fence(x,z,u,v,count){
  let n=hypot(u,v),angle=Math.atan2(-v,u);
  for(let i=0;i<=count;i++){
   let a=x+u*i/count,b=z+v*i/count,y=height(a,b),end=i===0||i===count;
-  farmPart(farmBox,0xaa643c,a,y+.52,b,.225,end?1.42:1.24,.225,angle);
-  farmPart(farmBox,0xffd28b,a,y+(end?1.22:1.13),b,.255,.105,.255,angle);
+  farmPart(upright,i%2?0xb57044:0xaa643c,a,y+.52,b,.24,end?1.42:1.24,.24,angle);
+  farmPart(upright,0xffd28b,a,y+(end?1.22:1.13),b,.284,.105,.284,angle);
+  for(let level of [.37,.88])farmPart(peg,0x73432c,a,y+level,b,.04,.255,.04,angle,0,PI/2);
   if(!i)continue;
   let dy=y-height(a-u/count,b-v/count);
-  for(let level of [.37,.88])farmPart(farmBox,level>.5?0xdf9756:0xd4884f,a-u/count/2,y+level-dy/2,b-v/count/2,hypot(n/count,dy),.195,.135,angle,Math.atan2(dy,n/count))
+  for(let level of [.37,.88])farmPart(plank,level>.5?0xdf9756:0xd4884f,a-u/count/2,y+level-dy/2,b-v/count/2,hypot(n/count,dy),.195,.135,angle,Math.atan2(dy,n/count))
  }
  let m=Math.ceil(n/.42);
  for(let i=0;i<=m;i++)postObstacle(x+u*i/m,z+v*i/m,.17,1.04,true)
@@ -5186,41 +5201,97 @@ for(let k of [-1,1]){
  let x=5.97,z=5.76,y=height(x,z);
  for(let side of [-1,1]){
   farmPart(farmBox,0x975337,x+side*1.74,y+.42,z,.15,.72,1.02);
-  farmPart(farmBox,0xbd743e,x,y+.47,z+side*.435,3.53,.51,.135,0,0,side*.22);
-  farmPart(farmBox,0xffc478,x,y+.74,z+side*.49,3.65,.075,.16);
+  farmPart(plank,0xbd743e,x,y+.47,z+side*.435,3.53,.51,.135,0,0,side*.22);
+  farmPart(plank,0xffc478,x,y+.74,z+side*.49,3.65,.075,.16);
   farmPart(farmBox,0x7d4932,x+side*1.32,y+.08,z,.24,.52,.95)
  }
  farmPart(farmBox,0x945433,x,y+.24,z,3.5,.16,.87);
  farmPart(farmBox,0x874b28,x,y+.36,z,3.4,.19,.78);
  for(let i=-3;i<=3;i++)obstacles.push({x:x+i*.5,z,r:.46,h:.74,trough:true})
 }
-const haystacks=[];
-const strawBundle=new T.IcosahedronGeometry(1,2);
-function hay(x,z,a,r){
- let start=batches.get(farmBox).length;
- let y=height(x,z);
- for(let j=0;j<3;j++){
-  let w=1-.19*j,offset=.11*j,angle=a+j*1.98;
-  farmPart(strawBundle,[0xdca04c,0xf2bd61,0xffda85][j],x+r*offset*cos(angle),y+(.24+j*.398)*r,z+r*offset*sin(angle),w*r,.515*r,w*r*.87,angle,.075*cos(j*2))
+// A single draw for the mound, draping straw and the loose strands at its foot.
+function makeHay(x,z,r){
+ const xyz=[],rgb=[],idx=[],n=48,h=4.38;
+ const rings=[[-.08,.94],[.13,.99],[.41,1],[.66,1],[.85,.995],[1.06,.99],[1.3,.98],[1.54,.968],[1.8,.95],[2.18,.913],[2.43,.871],[2.81,.803],[3.21,.718],[3.54,.61],[3.85,.496],[4.09,.357],[4.29,.248],[h,.13],[h+.04,0]];
+ const amber=color(0xcd8230),gold=color(0xf2bb52),cream=color(0xffdf87);
+ function point(a,y,extra=0){
+  let j=1;while(j<rings.length-1&&y>rings[j][0])j++;
+  let [b,w]=rings[j-1],[e,q]=rings[j],t=clamp(y/h);
+  let wave=.053*sin(5*a+.71*y)+.041*cos(9*a-.85*y)+.038*sin(3*a+y);
+  let radius=r*mix(w,q,clamp((y-b)/(e-b)))*(1+wave*(.4+.71*t))+extra;
+  return [radius*sin(a)-.32*t*t,y+(.098*sin(4*a+.61*y)+.043*sin(7*a-y))*sin(PI*t),radius*cos(a)+.13*t]
  }
- // Short bundles follow the rounded shoulders, with loose straw at the foot.
- for(let i=0;i<24;i++){
-  let b=i*2.4,j=i%3,edge=r*(.92-.185*j);
-  for(let k=0;k<3;k++){
-   let u=b+.056*k,v=.42+.12*sin(i*7+k),w=.125+.049*cos(i+k);
-   farmPart(farmBox,[0xffdc83,0xf3bd61,0xffe1a0][k],x+edge*sin(u),y+r*(.22+.397*j+.04*cos(k+i)),z+edge*cos(u),.03*r,(v+.08*k)*r,.033*r,u+.28*sin(i),w,-.44)
+ function vertex(p,c){xyz.push(...p);rgb.push(c.r,c.g,c.b)}
+ function quad(i,j){idx.push(i,i+1,j,j,i+1,j+1)}
+ for(let j=0;j<rings.length;j++){
+  let y=rings[j][0],t=clamp(y/h),base=amber.clone().lerp(gold,T.MathUtils.smoothstep(y,-.08,1.7)).lerp(cream,t*t);
+  for(let i=0;i<=n;i++){
+   let a=tau*i/n+.025*sin(j*2.3);
+   vertex(point(a,y),base.clone().multiplyScalar(1+.044*sin(a*15)+.046*cos(7*a+1.6*y)));
+   if(j&&i<n)quad(j*(n+1)+i-n-1,j*(n+1)+i)
   }
  }
- for(let i=0;i<14;i++){
-  let b=i*2.4,d=r*(1+.34*abs(cos(i*4))),u=x+sin(b)*d,v=z+cos(b)*d;
-  farmPart(farmBox,0xffce71,u,height(u,v)+.055,v,.042,.038,r*(.18+.18*abs(cos(3*i))),b+.74)
+ // Slightly curved tapered ribbons in tufts. Use a local sequence so plants stay put.
+ let state=4129;
+ const sample=()=>((state=Math.imul(state,1664525)+1013904223>>>0)/4294967296);
+ for(let i=0;i<197;i++){
+  let a=i*2.39996,y=.06+sample()*3.95,lean=sample()-.5;
+  let count=2+floor(sample()*4);
+  for(let j=0;j<count;j++){
+   let b=a+.039*j,l=.22+sample()*.56,low=y-.2*sample(),width=.009+.012*sample();
+   let tint=(sample()<.22?amber:cream).clone().lerp(gold,.16+sample()*.45);
+   let fan=lean*.22+.038*(j-count*.5);
+   for(let k=0;k<=4;k++){
+    let t=k/4,angle=b+fan*t*t,w=width*(1-.8*t),v=min(h,low+l*(1-t));
+    let offset=-.019+.078*sin(t*2.23)+.037*t*t;
+    for(let s of [-1,1])vertex(point(angle+s*w,v,offset),tint);
+    if(k)quad(xyz.length/3-2,xyz.length/3-4)
+   }
+  }
  }
- postObstacle(x,z,.91*r,r*1.6);
- let parts=[...batches.get(strawBundle).slice(-3),...batches.get(farmBox).slice(start)];
- for(let part of parts)part.dynamic=true;
- haystacks.push({x,z,r,parts,block:obstacles.at(-1)})
+ // Loose arched tips break up the silhouette along the crown.
+ for(let i=0;i<32;i++){
+  let a=i*2.4,l=.19+sample()*.33;
+  for(let j=0;j<3;j++){
+   let b=a+.16*j,q=sample()*.4;
+   for(let k=0;k<=4;k++){
+    let t=k/4,d=q+t*t*(.24+q),w=(1-.86*t)*.043;
+    for(let s of [-1,1])vertex([-.32+d*sin(b)+w*s*cos(b),h-.15+t*l+.08*sin(PI*t)-q*.28,.13+d*cos(b)-w*s*sin(b)],j?cream:gold);
+    if(k)quad(xyz.length/3-4,xyz.length/3-2)
+   }
+  }
+ }
+ for(let i=0;i<55;i++){
+  let a=i*2.4,d=r+.04+.38*sample(),b=a+sample()*PI;
+  let u=sin(a)*d,v=cos(a)*d,l=.045+.18*sample();
+  let j=xyz.length/3;
+  for(let k of [-1,1])for(let s of [-1,1])
+   vertex([u+k*l*sin(b)+s*.024*cos(b),.016+sample()*.02,v+k*l*cos(b)-s*.024*sin(b)],i%2?cream:gold);
+  quad(j,j+2)
+ }
+ // Short tufts that lift up under the pig's chin when it pushes through.
+ const lipStart=xyz.length,closed=idx.length;
+ for(let i=-6;i<=6;i++){
+  let x=i*.091,slope=.08*sin(i*52);
+  for(let j=0;j<3;j++){
+   let u=x+.031*j,tip=.155+sample()*.16+.13*abs(u),v=.078*sample();
+   let tint=j===1?gold:cream;
+   for(let k=0;k<3;k++){
+    let t=k*.5,c=u+(slope+.074*(j-1)+.17*u)*t;
+    for(let s of [-1,1])vertex([c+s*.019*(1-.77*t),tip*t,.04+v-.22*u*u-.055*cos(PI*t)],tint);
+    if(k)quad(xyz.length/3-4,xyz.length/3-2)
+   }
+  }
+ }
+ const geo=new T.BufferGeometry();
+ geo.setAttribute('position',new T.Float32BufferAttribute(xyz,3));
+ geo.setAttribute('color',new T.Float32BufferAttribute(rgb,3));
+ geo.setIndex(idx);geo.computeVertexNormals();geo.setDrawRange(0,closed);
+ const mound=mesh(scene,geo,new T.MeshLambertMaterial({vertexColors:true,flatShading:true,side:T.DoubleSide}),x,height(x,z),z);
+ postObstacle(x,z,r,h);obstacles.at(-1).hay=true;
+ return {x,z,r,h,mound,lipStart,closed,rest:geo.attributes.position.array.slice(),tone:geo.attributes.color.array.slice(),block:obstacles.at(-1)}
 }
-hay(-6.04,4.03,.3,1.73);
+const haystacks=[makeHay(-5.98,3.98,2.7)];
 // Three serving places. Reserve real objects only, never copy an item from the trough.
 const trough={x:5.97,z:5.76,y:height(5.97,5.76),slots:[],ringAt:-100};
 const bell=group(scene,7.96,height(7.96,3.0),3.0);
@@ -5232,57 +5303,94 @@ mesh(chime,new T.CylinderGeometry(.13,.269,.4,10),0xffbd40,0,-.32,0);
 mesh(chime,new T.CylinderGeometry(.28,.32,.095,10),0xffd55c,0,-.545,0);
 ball(chime,0x844522,0,-.624,0,.092);
 ball(chime,0xe1872a,0,-.086,0,.082,.118,.082);
-// The player anchor stays on the clear entry spot. Only the visible rig travels
-// into the pile, so the exact same collision-free route is available in reverse.
+// The collision anchor stays on the free entry spot. Move and turn the same
+// visible pig inside the hay, then let it walk out along that radius.
 let hiding=null;
 function nearbyHay(){
  if(hiding)return hiding.pile;
  if(held||airborne||onRock||rollTime>=0||pulling||preview)return null;
- let best=null,dist=Infinity,p=player.position;
- for(let pile of haystacks){
-  let dx=pile.x-p.x,dz=pile.z-p.z,d=hypot(dx,dz);
-  if(d>pile.r+1.29||d>=dist)continue;
-  if(obstacles.some(a=>{
+ let p=player.position;
+ return haystacks.find(pile=>{
+  let dx=pile.x-p.x,dz=pile.z-p.z,d2=dx*dx+dz*dz;
+  if(d2>(pile.r+1.29)**2)return false;
+  return !obstacles.some(a=>{
    if(a===pile.block)return false;
-   let x=a.x-p.x,z=a.z-p.z,t=clamp((x*dx+z*dz)/(d*d||1),0,1);
+   let x=a.x-p.x,z=a.z-p.z,t=clamp((x*dx+z*dz)/(d2||1));
    return (x-dx*t)**2+(z-dz*t)**2<(a.r+.25)**2
-  }))continue;
-  best=pile;dist=d
- }
- return best
+  })
+ })
 }
 function useHay(pile){
  if(hiding){hiding.out=true;return}
- let p=player.position,dx=pile.x-p.x,dz=pile.z-p.z;
- let delta=Math.atan2(dx,dz)-heading;
- hiding={pile,t:0,out:false,angle:heading,delta:Math.atan2(sin(delta),cos(delta)),dist:hypot(dx,dz)};
- stride=turnRate=bend=0;down=false;pendingPreviews.length=0;
+ if(!active)ready();
+ let p=player.position,x=p.x-pile.x,z=p.z-pile.z,d=hypot(x,z);
+ let out=Math.atan2(x,z),toward=out+PI-heading,pan=out-yaw;
+ let u=x/d,v=z/d,patch=[],points=pile.rest;
+ // Part only the straw at this entrance. A soft lip covers the forelegs.
+ for(let i=0;i<pile.lipStart;i+=3){
+  let side=points[i]*v-points[i+2]*u,y=points[i+1];
+  if(points[i]*u+points[i+2]*v<0||abs(side)>1.46||y>2.55)continue;
+  let w=1-T.MathUtils.smoothstep(abs(side),.39,1.19);
+  let lift=.406*pulse(y,.05,.58,.84,1.24)-.122*pulse(y,.99,1.31,1.76,2.53);
+  let spread=side*.22*pulse(y,.65,1.13,1.69,2.28);
+  let shade=.37*Math.exp(-side*side/.42-(y-1.23)**2/.36);
+  patch.push([i,w*(lift*u+spread*v),w*(lift*v-spread*u),shade])
+ }
+ hiding={pile,patch,u,v,d,angle:heading,turn:Math.atan2(sin(toward),cos(toward)),sign:sin(pan)<0?-1:1,
+  pan:Math.atan2(sin(pan),cos(pan)),tilt:.16-pitch,t:0,leave:0,focus:0,opening:0,orbit:0,out:false};
+ stride=turnRate=bend=bracePull=dipPull=airPose=0;down=false;pendingPreviews.length=0;
  sound(1080,0,.35,true,.052)
 }
 function hidePose(dt){
- let h=hiding,{pile}=h;
- h.t=clamp(h.t+(h.out?-1:1)*dt/.78);
- let f=T.MathUtils.smoothstep(h.t,.17,.97),curl=sin(PI*f);
- heading=player.rotation.y=h.angle+h.delta*T.MathUtils.smoothstep(h.t,0,.38);
- let p=player.position;
- body.position.set(0,mix(.732,height(pile.x,pile.z)-p.y+min(.75,pile.r*.54),f)-.115*curl,h.dist*f);
- body.rotation.set(.34*pulse(h.t,.08,.35,.72,.98),0,.042*sin(26*h.t)*curl);
- body.scale.setScalar(mix(1,min(1,.72*pile.r),f));
- phase+=dt*15;stride=.51*curl;poseSkin(sin(phase));
- tail.rotation.x=.19*sin(elapsed*5);
- let wave=.078*sin(h.t*34)*curl;
- for(let part of pile.parts)shiftPart(part,wave,0);
- soft.opacity=1-f;travelVelocity.setScalar(0);goldenWake.update(p,false,dt);
- if(h.t===1&&!h.out&&!h.hidden){
-  h.hidden=true;body.visible=false;
-  h.curl=tail.clone();player.add(h.curl);
-  h.curl.position.set(0,height(pile.x,pile.z)-p.y+.68*pile.r,h.dist-.84*pile.r)
+ let h=hiding,{pile}=h,ease=T.MathUtils.smoothstep;
+ let t=h.t=min(1.5,h.t+dt);
+ if(t===1.5&&h.out)h.leave=min(.61,h.leave+dt);
+ let exit=ease(h.leave,0,.61),enter=ease(t,.18,.81),turn=h.sign*PI*ease(t,.59,1.46);
+ let reveal=ease(t,.91,1.42),peek=reveal*(1-ease(h.leave,.055,.48)),pop=pulse(t,1.08,1.34,1.36,1.5);
+ let burrow=pulse(t,.16,.44,.54,.8),walking=sin(enter*PI)+sin(exit*PI);
+ let wriggle=sin(turn),breath=sin(3.35*elapsed);
+ let travel=((h.d-pile.r+.98)*enter-.505*reveal-.04*pop-.018*breath*reveal)*(1-exit);
+ heading=player.rotation.y=h.angle+h.turn*ease(t,0,.35)+turn;
+ let land=pulse(h.leave,.32,.455,.46,.61);
+ let y=.732+.61*peek-.133*burrow+.018*walking+.08*pop+.012*breath-.047*land;
+ body.position.set(-sin(turn)*travel,y,cos(turn)*travel);
+ body.rotation.set(.236*burrow-.128*peek+.032*peek*breath-.08*pop+.085*sin(exit*PI),
+  0,.11*wriggle+.05*peek*sin(2.37*elapsed)+.067*walking*sin(phase));
+ body.scale.set(1,1-.084*burrow-.067*land,1);
+ bend=.135*wriggle+.056*peek*sin(elapsed*1.92);
+ stride=.75*walking+.45*abs(wriggle);phase+=dt*17*stride;
+ h.tuck=ease(t,.52,.81)*(1-ease(h.leave,.08,.4));
+ poseSkin(sin(phase));secondaryMotion(dt,sin(phase));
+ for(let e of ears)e.hinge.rotation.x+=.28*burrow-.22*pop+.046*peek*sin(elapsed*5+e.side);
+ let open=clamp(abs((elapsed+1)%4.1-2)*13,.085,1);
+ for(let eye of eyes)eye.scale.set(1,open,.34+.66*open);
+ muzzle.position.y=-.157+.012*peek*sin(elapsed*7);
+ blob.position.x=body.position.x;blob.position.z=body.position.z;soft.opacity=1-enter*(1-exit);
+ let wave=.019*(sin(25*t)*(burrow+abs(wriggle)+pop)+sin(22*h.leave)*sin(exit*PI));
+ pile.mound.rotation.set(wave*h.v,0,-wave*h.u);
+ let opening=ease(t,.67,1.17)*(1-ease(h.leave,.1,.55));
+ if(h.opening!==opening){
+  let {position:pos,color:tint}=pile.mound.geometry.attributes;
+  for(let [i,dx,dz,shade] of h.patch){
+   pos.array[i]=pile.rest[i]+dx*opening;pos.array[i+2]=pile.rest[i+2]+dz*opening;
+   for(let c=i;c<i+3;c++)tint.array[c]=pile.tone[c]*(1-shade*opening)
+  }
+  let geo=pile.mound.geometry;
+  geo.setDrawRange(0,opening?geo.index.count:pile.closed);
+  if(!opening)pos.array.set(pile.rest.subarray(pile.lipStart),pile.lipStart);
+  for(let i=pile.lipStart;opening&&i<pile.rest.length;i+=3){
+   let x=pile.rest[i],d=pile.r-.16+(.44+pile.rest[i+2])*opening;
+   pos.setXYZ(i/3,d*h.u+x*h.v,.65+pile.rest[i+1]*opening,d*h.v-x*h.u)
+  }
+  pos.needsUpdate=tint.needsUpdate=true;h.opening=opening
  }
- if(h.curl)h.curl.rotation.x=.18*sin(elapsed*5);
- if(h.out&&h.hidden){
-  player.remove(h.curl);h.curl=null;h.hidden=false;body.visible=true;sound(840,0,.32,true,.051)
+ h.focus=ease(t,.1,1.35)*(1-exit);
+ if(t===1.5&&!h.hidden){h.hidden=true;sound(840,0,.22,true,.04)}
+ goldenWake.update(player.position,false,dt);wallow(dt);
+ if(exit===1){
+  hiding=null;stride=bend=0;body.position.set(0,.732,0);body.rotation.set(0,0,0);
+  blob.position.x=blob.position.z=0;pile.mound.rotation.set(0,0,0)
  }
- if(h.out&&h.t===0){hiding=null;body.position.z=0;body.scale.setScalar(1);stride=0}
 }
 function nearBell(){
  let p=player.position;
@@ -5440,7 +5548,7 @@ const beacon=new V(-5.75,height(-5.75,-13.3),-13.3);
 }
 registerTree(beacon.x,beacon.y,beacon.z,3.1,batches.get(homeBloom),0xff92ad,1.54);
 // The bed has a fixed rim. Only descending feet crossing the inner fabric load it.
-const bed={x:-5.16,z:.04,r:1.72,age:1,load:0};
+const bed={x:-3.92,z:-1.22,r:1.72,age:1,load:0};
 bed.y=height(bed.x,bed.z)+.51;
 const matGeo=new T.RingGeometry(0,1.63,48,12);matGeo.rotateX(-PI/2);
 const fabric=mesh(scene,matGeo,0x246481,bed.x,bed.y,bed.z);
@@ -5676,7 +5784,7 @@ function consumed(o){
  roots.splice(roots.indexOf(o),1);
  if(o.kind==='carrot'||o.kind==='potato'||o.kind==='sweet')respawns.push({at:elapsed+range(6,14),kind:o.kind})
 }
-for(let [x,z] of [[0,1.85],[-3.3,3.6],[2.45,4.78],[1.37,-4.55],[4,-2],[-7.45,1.48],[1.8,9]])plant(x,z);
+for(let [x,z] of [[0,1.85],[-1.52,4.32],[2.45,4.78],[1.37,-4.55],[4,-2],[-6.87,-.21],[1.8,9]])plant(x,z);
 
 // Each edible object uses the same loose/held/flight states as a pulled carrot.
 // Build all three bite silhouettes once and share them across the meadow.
@@ -5920,13 +6028,13 @@ melonGeo.setAttribute('color',new T.Float32BufferAttribute(melonRGB,3));
 function wholeMelon(x,z,r){
  let fruit=group(scene,x,height(x,z)+r,z);fruit.rotation.y=x;
  let o={g:fruit,r,state:'loose',hits:0,wobble:0};wholeMelons.push(o);
- growVine(o,x===2.48?3.46:x===-3.88?-1.83:x===7.85?.13:x);
+ growVine(o,x===2.48?3.46:x===-2.19?-.4:x===7.85?.13:x);
  ball(fruit,foodMat,0,0,0,r,r,r,melonGeo);
  tube(fruit,0x577933,[[0,r*.97,0],[.018,r+.044,0],[.064,r+.064,0]],.019)
 }
-for(let [x,z] of [[-2.5,.35],[1.57,.64],[3.4,-1.45],[-3.86,5.55],[7.3,-3.7]])scatterFood('slice',x,z,x*.53);
-for(let [x,z] of [[.48,-2.68],[-7.69,1.77],[4.58,2.81],[-6.8,-2.1],[5.65,-2.68]])scatterFood('potato',x,z,z*.36);
-for(let [x,z] of [[2.14,-.94],[-1.04,2.92],[5.12,.18],[-7.72,-.47],[1.21,4.31]])scatterFood('sweet',x,z,x*.4);
+for(let [x,z] of [[-3.18,.98],[1.57,.64],[3.4,-1.45],[-2.02,5.54],[7.3,-3.7]])scatterFood('slice',x,z,x*.53);
+for(let [x,z] of [[.48,-2.68],[-7.56,.73],[4.58,2.81],[-6.8,-2.1],[5.65,-2.68]])scatterFood('potato',x,z,z*.36);
+for(let [x,z] of [[2.14,-.94],[-1.04,2.92],[5.12,.18],[-7.61,-1.27],[1.21,4.31]])scatterFood('sweet',x,z,x*.4);
 
 // Keep the original instance matrices as rest poses, including the short stems.
 function shiftPart(part,x,z,remove=false){
@@ -6281,16 +6389,26 @@ const cull=new T.Sphere(),frustum=new T.Frustum(),aimPoint=new V(),vp=new T.Matr
 let cameraArm=distance;
 function view(dt=.016){
  let anchor=player.position.clone().add(new V(0,.9-.46*groundGap,0));
- let offset=new V(sin(yaw)*cos(pitch),sin(pitch),cos(yaw)*cos(pitch));
- let len=distance*(touch?clamp(.67+.31*innerHeight/innerWidth,1,1.55):1),desiredArm=len;
+ let f=hiding?.focus||0,azimuth=yaw,elevation=pitch;
+ if(f){
+  // Frame the emerging snout while keeping the user's orbit and zoom intact.
+  let h=hiding,forward=h.d-h.pile.r-.31;
+  anchor.x-=h.u*forward*f;anchor.z-=h.v*forward*f;anchor.y+=.51*f;
+  azimuth+=f*(h.pan+h.orbit);elevation=clamp(elevation+f*h.tilt,-.39,1.34)
+ }
+ let offset=new V(sin(azimuth)*cos(elevation),sin(elevation),cos(azimuth)*cos(elevation));
+ let len=distance*(touch?clamp(.67+.31*innerHeight/innerWidth,1,1.55):1);
+ len=mix(len,min(len,touch&&innerHeight>innerWidth?2.68:3.49),f);
+ let desiredArm=len;
  for(let o of obstacles){
+ if(o.hay)continue;
  let dx=o.x-anchor.x,dz=o.z-anchor.z;
  if(dx*dx+dz*dz>(desiredArm+2)**2)continue;
  let proj=dx*offset.x+dz*offset.z,base=height(o.x,o.z);
  if(proj>0&&anchor.y+proj*offset.y<base+o.h+.2&&anchor.y+proj*offset.y>base-.3){
- let t=proj/(cos(pitch)**2),r=o.r+.16,miss=dx*dx+dz*dz-proj*t;
+ let t=proj/(cos(elevation)**2),r=o.r+.16,miss=dx*dx+dz*dz-proj*t;
  if(miss<(r+.5)**2){
- let near=max(1.1,t-sqrt(max(0,r*r-miss))/cos(pitch));
+ let near=max(1.1,t-sqrt(max(0,r*r-miss))/cos(elevation));
  let edge=T.MathUtils.smoothstep(sqrt(max(0,miss)),r,r+.5);
  len=min(len,mix(near,desiredArm,edge))
  }
@@ -6302,6 +6420,17 @@ function view(dt=.016){
   let t=i/12;
   let bank=height(mix(anchor.x,camera.position.x,t),mix(anchor.z,camera.position.z,t));
   camera.position.y=max(camera.position.y,anchor.y+(bank+.36-anchor.y)/t)
+ }
+ // A shoulder-high camera cannot fit between the pig and a tall haystack.
+ // Fade only when the camera-to-subject segment cuts through the mound.
+ for(let {mound,r,h} of haystacks){
+  let x=anchor.x-mound.position.x,z=anchor.z-mound.position.z;
+  let y=anchor.y-mound.position.y-.75,k=r/(h-.75);
+  let t=clamp(-(x*offset.x+z*offset.z+y*offset.y*k*k)/(1-(1-k*k)*offset.y**2),0,cameraArm);
+  let d=hypot(x+t*offset.x,z+t*offset.z,k*max(0,y+t*offset.y));
+  let alpha=T.MathUtils.smoothstep(d,r-.46,r+.26);
+  mound.material.transparent=alpha<1;mound.material.depthWrite=alpha>=1;
+  mound.material.opacity=alpha*alpha;mound.visible=alpha>0
  }
  camera.lookAt(anchor);camera.updateMatrixWorld();sky.position.copy(camera.position);
  frustum.setFromProjectionMatrix(vp.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse))
@@ -6348,6 +6477,11 @@ function touchMode(on){
  resize()
 }
 touchMode(touch);
+function lookAround(dx,dy){
+ if(hiding)hiding.orbit=clamp(hiding.orbit+dx,-1.38,1.38);
+ else yaw+=dx;
+ pitch=clamp(pitch+dy,-.39,1.34)
+}
 function moveStick(x,y){
  const box=$('stick').getBoundingClientRect(),r=box.width*.31;
  let u=x-box.left-box.width/2,v=y-box.top-box.height/2,d=hypot(u,v);
@@ -6394,7 +6528,7 @@ window.addEventListener('pointermove',e=>{
    let a=hypot(f.x-other.x,f.y-other.y),b=hypot(x-other.x,y-other.y);
    if(min(a,b)>12)distance=clamp(distance*a/b,1.84,10)
   }else{
-   yaw-=(x-f.x)*.006;pitch=clamp(pitch+(y-f.y)*.005,-.39,1.34)
+   lookAround((f.x-x)*.006,(y-f.y)*.005)
   }
  }
  f.x=x;f.y=y
@@ -6448,7 +6582,7 @@ function orbit(e){
  }
  // Reject cursor warp events when a browser recenters the OS cursor.
  if(!Number.isFinite(dx+dy)||abs(dx)>clamp(innerWidth*.26,180,380)||abs(dy)>clamp(innerHeight*.32,150,290))return;
- yaw-=dx*.003;pitch=clamp(pitch+dy*.003,-.39,1.34)
+ lookAround(-dx*.003,dy*.003)
 }
 window.addEventListener('mousemove',orbit);
 canvas.onwheel=e=>{e.preventDefault();distance=clamp(distance*Math.exp(e.deltaY*.001),1.84,10)};
@@ -6478,7 +6612,7 @@ function hud(){
  let a=stack||ringing||charging||focus||(held&&down),frac=charging?throwPower():pulling?pull:held&&down?chew/biteTime:0;
  $('dot').style.display=a||rollTime>=0?'none':'';$('hoof').style.display=a?'':'none';
  $('progress').style.display=frac?'':'none';$('progress').setAttribute('stroke-dasharray',frac?frac*100+' 101':'0 101');
- let anchor=stack?new V(stack.x,height(stack.x,stack.z)+1.7*stack.r,stack.z):ringing?bell.position.clone().add(new V(0,2,0)):focus?focus.g.position.clone().add(new V(0,focus.state==='rooted'?1.02:.65,0)):held&&down?mouth.getWorldPosition(new V()).add(new V(0,.45,0)):null;
+ let anchor=stack?new V(stack.x,height(stack.x,stack.z)+stack.h+.18,stack.z):ringing?bell.position.clone().add(new V(0,2,0)):focus?focus.g.position.clone().add(new V(0,focus.state==='rooted'?1.02:.65,0)):held&&down?mouth.getWorldPosition(new V()).add(new V(0,.45,0)):null;
  let cx=50,cy=charging?max(22,8500/innerHeight):50;
  if(anchor){
  anchor.project(camera);cx=clamp(50+anchor.x*50,10,90);cy=clamp(50-anchor.y*50,Math.max(14,6500/innerHeight),78);
@@ -6664,11 +6798,11 @@ ears.forEach((ear,i)=>ear.hinge.name='ear'+i);
 const regularSize=()=>.84+Math.random()*.32;
 const residents=[
  [-4.25,-5.7,1.39+Math.random()*.11,1.4],[.1,-6,regularSize(),-.9],
- [5.3,-1.36,regularSize(),2.2],[-3.58,4.74,regularSize(),-1.3],
+ [5.3,-1.36,regularSize(),2.2],[-1.92,5.87,regularSize(),-1.3],
  [3.29,4.69,regularSize(),-2.5],[-1.69,-1.26,.25+Math.random()*.1,1.2],
- [-7.53,.23,regularSize(),1.6],[4.82,-7.22,regularSize(),2.3],
+ [-7.53,-2.36,regularSize(),1.6],[4.82,-7.22,regularSize(),2.3],
  [-1.95,-8.66,.56+Math.random()*.18,1],[6.61,2.19,regularSize(),-1],
- [-1.12,3.36,1.96,1.91,true]
+ [2.04,2.39,1.96,-1.91,true]
 ];
 for(let [x,z,size,yaw0,plump=false] of residents){
  const root=player.clone(),part=name=>root.getObjectByName(name);
@@ -6913,7 +7047,8 @@ function walkHerd(dt){
   pig.blink-=dt;if(pig.blink<-.12)pig.blink=2.4+Math.random()*3;
   // Keep the player visible when another pig crosses the camera arm.
   let cam=aimPoint.copy(p);cam.y+=.68*root.scale.y;cam.applyMatrix4(camera.matrixWorldInverse);
-  let occludes=cam.z>-.1-cameraArm&&cam.z<1&&hypot(cam.x,cam.y)<(rollTime>=0?1.32:.78*root.scale.x);
+  let clearance=hiding?1.07*root.scale.x+.38:rollTime>=0?1.32:.78*root.scale.x;
+  let occludes=cam.z>-.1-cameraArm&&cam.z<(hiding?root.scale.x:1)&&hypot(cam.x,cam.y)<clearance;
   root.visible=!occludes&&p.distanceToSquared(player.position)<34**2&&frustum.intersectsSphere(cull.set(p,2*root.scale.x));
   if(!root.visible)continue;
   let t=pig.phase,w=clamp(pig.pace/1.3),bob=sin(t),lift=cos(t);
@@ -7268,7 +7403,7 @@ function update(dt){
  for(let o of treesNear){let d=player.position.distanceTo(o.boundingSphere.center)-o.boundingSphere.radius;o.visible=o.beacon||d<160;o.castShadow=d<40}
  grassAround(player.position.x,player.position.z);lighting(elapsed);boostStatus();hud()
 }
-wholeMelon(2.48,.07,.42);wholeMelon(-3.88,2.3,.38);wholeMelon(7.85,-4.4,.47);
+wholeMelon(2.48,.07,.42);wholeMelon(-2.19,1.4,.38);wholeMelon(7.85,-4.4,.47);
 populate();
 let last=performance.now();
 function frame(t){
