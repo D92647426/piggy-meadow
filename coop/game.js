@@ -458,7 +458,7 @@ room.innerHTML='<button type="button" id="roomClose" aria-label="关闭">×</but
 document.body.append(room);
 party.onclick=()=>{
  if(document.pointerLockElement)document.exitPointerLock();
- reset();$('moods').hidden=true;room.showModal()
+ closeWheel(false);reset();room.showModal()
 };
 $('roomClose').onclick=()=>room.close();
 $('roomStop').onclick=()=>{
@@ -548,7 +548,7 @@ lan={get ready(){return ready},get guest(){return guest},get self(){return self}
 const door=$('entrance'),join=location.hash.slice(1).match(/^join=([a-f0-9]{32}\.[a-f0-9]{32})$/)?.[1];
 const make=$('makeRoom'),note=$('netNote');
 function closeGame(message){
- ready=false;reset();if(document.pointerLockElement)document.exitPointerLock();
+ ready=false;closeWheel(false);reset();if(document.pointerLockElement)document.exitPointerLock();
  if(room.open)room.close();
  if(!door.open)door.showModal();
  document.body.classList.add('outside');
