@@ -4630,11 +4630,21 @@ function lighting(t){
 }
 const meadow=(x,z)=>.48+.19*sin(x*.47+z*.18)+.18*cos(z*.68-x*.16)+.14*sin(x*.152-z*.4);
 const green=color(0x5da949),lime=color(0xc1d950);
+const pen={halfWidth:8.8,back:-10.6,front:6.8};
+const penEdge=(x,z)=>max(abs(x)-pen.halfWidth,pen.back-z,z-pen.front);
+const earth=color(0xc28e59),dust=color(0xe8c38a);
 let land=new T.PlaneGeometry(358,358,360,360);land.rotateX(-PI/2);
 let pos=land.attributes.position,colors=[];
 for(let i=0;i<pos.count;i++){
  let x=pos.getX(i),z=pos.getZ(i);pos.setY(i,height(x,z));
- colors.push(...green.clone().lerp(lime,clamp(meadow(x,z)+range(-.075,.075))).lerp(color(0xe6ce81),.73*trailWear(x,z)).toArray())
+ let grain=range(-.075,.075),edge=penEdge(x,z);
+ let tint=green.clone().lerp(lime,clamp(meadow(x,z)+grain)).lerp(color(0xe6ce81),.73*trailWear(x,z));
+ if(edge<1){
+  // Packed earth inside the rails, fading under the first strip of meadow.
+  let wear=.47+.16*cos(x*.83+z*.42)+.1*sin(z*1.65-x*.57)+2*grain;
+  tint.lerp(earth.clone().lerp(dust,wear),1-T.MathUtils.smoothstep(edge,.16,1))
+ }
+ colors.push(...tint.toArray())
 }
 land.setAttribute('color',new T.Float32BufferAttribute(colors,3));land.computeVertexNormals();
 mesh(scene,land,new T.MeshLambertMaterial({vertexColors:true})).castShadow=false;
@@ -5132,6 +5142,7 @@ for(let i=0;i<510;i++){
  for(let j=0;j<10;j++){
  let u=x+range(-1.3,1.3),v=z+range(-1,1),y=height(u,v),h=range(.21,.39);
  if(trailWear(u,v)>.21||mudRadius(u,v)<1.12||pond(u,v)<1.06)continue;
+ if(penEdge(u,v)<.1){rand();rand();continue} // Skip both flower rotations without shifting the world seed.
  add(trunk,0x669533,u,y+h/2,v,.014,h,.014);add(pebble,c,u,y+h,v,.082,.049,.082,.3)
  }
 }
@@ -5167,8 +5178,8 @@ function fence(x,z,u,v,count){
  for(let i=0;i<=m;i++)postObstacle(x+u*i/m,z+v*i/m,.17,1.04,true)
 }
 for(let k of [-1,1]){
- for(let z of [-10.6,6.8])fence(k*3.15,z,k*5.65,0,3);
- fence(k*8.8,-10.6,0,7.25,4);fence(k*8.8,2.75,0,4.05,2)
+ for(let z of [pen.back,pen.front])fence(k*3.15,z,k*(pen.halfWidth-3.15),0,3);
+ fence(k*pen.halfWidth,pen.back,0,-3.35-pen.back,4);fence(k*pen.halfWidth,2.75,0,pen.front-2.75,2)
 }
 // A hollow timber trough.
 {
@@ -5304,7 +5315,7 @@ function ringDinner(){
  for(let [f,v] of [[735,.15],[1478,.055],[2083,.024]])sound(f,f*.996,.92,false,v);
  const diners=herd.filter(pig=>{
   let p=pig.root.position;
-  return abs(p.x)<8.8&&p.z>-10.6&&p.z<6.8&&!pig.snack&&!pig.target
+  return penEdge(p.x,p.z)<0&&!pig.snack&&!pig.target
  }).sort((a,b)=>a.root.position.distanceToSquared(bell.position)-b.root.position.distanceToSquared(bell.position));
  let empty=!trough.slots.some(Boolean);
  let items=trough.slots.filter(Boolean).sort((a,b)=>a.slot-b.slot);
@@ -5313,7 +5324,7 @@ function ringDinner(){
  for(let pig of diners){
   let s=pig.root.scale.x;
   seats.sort((a,b)=>abs(pig.root.position.x-a)-abs(pig.root.position.x-b));
-  let seat=seats.find(x=>x+.8*s<8.8&&taken.every(([a,b])=>abs(x-a)>.78*(s+b)));
+  let seat=seats.find(x=>x+.8*s<pen.halfWidth&&taken.every(([a,b])=>abs(x-a)>.78*(s+b)));
   if(items.length===1&&!taken.length)seat=clamp(items[0].g.position.x,4.33,7.25);
   let plate=null,spot;
   if(seat!==undefined){
@@ -5521,8 +5532,7 @@ function grassAround(x,z){
  let n=(Math.imul(i,375761393)^Math.imul(j,668265263))>>>0;
  for(let b=0;b<28;b++){
  n=(Math.imul(n,1664525)+1013904223)>>>0;let u=i+(n&1023)/1024,v=j+(n>>>10&1023)/1024,f=(n>>>20)/4096;
- if(pond(u,v)<1.03)continue;
- if(abs(u-mudX)<5&&abs(v-mudZ)<5&&mudRadius(u,v)<1.09)continue;
+ if(penEdge(u,v)<.15)continue;
  let wear=trailWear(u,v);if(f<wear*.62)continue;
  let h=(.093+.28*f)*(.85+.23*sin(u+v))*(1-.84*wear);dummy.position.set(u,height(u,v)-.022,v);dummy.rotation.set(0,f*104,0);dummy.scale.set(.035+.028*f,h,h);dummy.updateMatrix();
  grass.setMatrixAt(k,dummy.matrix);grass.setColorAt(k++,green.clone().lerp(lime,clamp(meadow(u,v)+f*.45-.17)).multiplyScalar(.78+f*.31))
@@ -6792,7 +6802,7 @@ function pursuitAngle(pig,dx,dz,d){
    if(abs(from-wall)<1.5&&abs((axis?p.x:p.z)-center)<1.9)aim=wall-Math.sign(from-wall)*1.65;
    via=axis?[center-p.x,aim-p.z]:[aim-p.x,center-p.z];first=t
   }
-  gate(true,-10.6,0);gate(true,6.8,0);gate(false,-8.8,-.3);gate(false,8.8,-.3);
+  gate(true,pen.back,0);gate(true,pen.front,0);gate(false,-pen.halfWidth,-.3);gate(false,pen.halfWidth,-.3);
   if(via){dx=via[0];dz=via[1];d=hypot(dx,dz);angle=Math.atan2(dx,dz)}
  }
  let u=dx/d,v=dz/d,first=min(4.8,d),hit=null,side=0;
