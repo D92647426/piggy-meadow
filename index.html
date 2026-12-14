@@ -80,12 +80,47 @@ body{touch-action:none;overscroll-behavior:none;-webkit-user-select:none;-webkit
 #pad #power,#previews #power{font-size:12px}
 #power[aria-disabled=true]:not(.powered){filter:grayscale(.75);opacity:.78}
 #pad #power.ready,#previews #power.ready,#pad #power.powered,#previews #power.powered{background:#ffe590;color:#543914;box-shadow:0 0 12px #ffda60bd}
+
+#pad #crouch{right:calc(2 * var(--unit) + 26px);bottom:calc(2 * var(--unit) + 24px)}
+#pad #crouch[aria-pressed=true]{background:#fff3bc;color:#294a32}
+@media(min-aspect-ratio:6/5) and (min-width:480px){
+ #pad #crouch{right:calc(3 * var(--unit) + 39px);bottom:calc(var(--unit) + 12px)}
+}
+@media(min-aspect-ratio:6/5) and (min-width:480px) and (max-width:549px){.touch #pad{--unit:56px}}
+body:not(.touch) #guide{width:max-content;max-width:96%;white-space:normal;text-align:center;line-height:2.1}
+#guide span{display:inline-block;white-space:nowrap}
+body.dressing :is(#hud,#pad){display:none}
+#closet:not([hidden]){position:fixed;left:50%;bottom:max(5%,env(safe-area-inset-bottom),14px);transform:translateX(-50%);display:flex;align-items:center;gap:5px;padding:7px;border-radius:36px;background:#173b32ed;border:1px solid #fffae29e;box-shadow:0 5px 20px #24301f40;white-space:nowrap;color:#fffdf1}
+#closet button{height:48px;min-width:48px;color:inherit;border:0;background:#ffffff21;border-radius:28px;display:flex;align-items:center;justify-content:center;padding:0 11px;cursor:pointer;touch-action:manipulation;font:inherit}
+#closet button:active{transform:scale(.95)}
+#closet button:focus-visible{outline:3px solid #fff7c3;outline-offset:1px}
+#closet svg{width:19px;height:19px;stroke:currentColor;stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round;fill:none}
+#closet #skinApply{background:#ffe89b;color:#413622;gap:4px;padding:0 17px;margin-left:7px}
+#skinCounter{width:96px;text-align:center;font-size:17px;line-height:1.35}
+#skinDots{display:flex;justify-content:center;gap:5px;margin-top:6px}
+#skinDots i{background:#ffffff61;border-radius:10px;width:5px;height:5px}
+#skinDots .picked{width:15px;background:#ffe599}
+.touch #closet kbd{display:none}
+@media(max-width:475px){
+ #closet:not([hidden]){gap:2px;padding:5px}
+ #closet kbd{display:none}
+ #skinCounter{width:80px;font-size:16px}
+ #closet #skinApply{margin-left:4px;padding:0 13px}
+}
+@media(max-height:520px){#closet:not([hidden]){padding:4px;bottom:max(8px,env(safe-area-inset-bottom))}#closet button{height:44px;min-width:44px}}
 </style>
 <body>
+<div id="closet" role="group" aria-label="草垛换装" hidden>
+ <button id="skinPrev" aria-label="上一个外观"><svg viewBox="0 0 24 24"><path d="m15 5-7 7 7 7"/></svg><kbd>A</kbd></button>
+ <div id="skinCounter"><span id="skinName" aria-live="polite"></span><div id="skinDots" aria-hidden="true"></div></div>
+ <button id="skinNext" aria-label="下一个外观"><kbd>D</kbd><svg viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></svg></button>
+ <button id="skinApply"><kbd>E</kbd>确认钻出</button>
+</div>
 <div id="pad">
  <div id="stick"><div id="nub"></div></div>
  <button id="dash" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="m5 5 7 7-7 7m8-14 7 7-7 7"/></svg>疾跑</button>
  <button id="roll" title="打滚 R" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M20 10a8 8 0 1 0-1 7M20 4v6h-6"/></svg>打滚</button>
+ <button id="crouch" aria-pressed="false" title="下蹲"><svg viewBox="0 0 24 24"><path d="m6 4 6 6 6-6m-12 7 6 6 6-6M4 21h16"/></svg>蹲</button>
  <button id="hop"><svg viewBox="0 0 24 24"><path d="M12 17V3m-7 7 7-7 7 7M4 21h16"/></svg>跳跃</button>
  <button id="use" hidden><svg viewBox="0 0 24 24"><path d="M3 21Q7 3 14 10T3 21M15 8l1-5m0 5 5-5m-5 6 5-1M7 13l2 2"/></svg><span id="verb"></span></button>
  <button id="toss" hidden><svg viewBox="0 0 24 24"><path d="M3 17Q7 1 20 9m-6 2 7-1-3-7M3 21h5"/></svg>丢出</button>
@@ -4575,6 +4610,7 @@ function poseSkin(bob){
  let tilt=puzzled?.165*T.MathUtils.smoothstep(age,0,.33)*T.MathUtils.smoothstep(moodUntil-elapsed,0,.3):0;
  face.rotation.set(0,bend,tilt);
  let tuck=hiding?.tuck||0;
+ let low=crouch.amount,drop=crouch.drop,cp=cos(crouch.pitch),sp=sin(crouch.pitch);
  let lift=cos(phase),twist=turnRate/10,reach=footArc(bob)*(1-.64*abs(twist));
  let nod=stride*.038*bob+.158*dipPull,roll=stride*.045*bob;
  let heave=stride*(.023-.031*cos(phase*2))-.049*dipPull-.065*bracePull;
@@ -4597,6 +4633,17 @@ function poseSkin(bob){
  }
  norm[i]=nx;norm[i+1]=ny;
  norm[i+2]=baseNormals[i+2]*c-baseNormals[i]*s
+ if(low&&leg){
+  // Counter the shoulder drop and pitch at each planted hoof. The knees
+  // bow forward slightly between the straight shoulder and fixed toe.
+  let weight=min(leg*2,T.MathUtils.smoothstep(-y,.34,.68)),knee=z>0?4*weight*(1-weight)*low:0;
+  let Y=v+drop,Z=xyz[i+2],nz=norm[i+2];
+  xyz[i+1]=mix(v,Y*cp+Z*sp,weight);
+  xyz[i+2]=mix(Z,Z*cp-Y*sp,weight)+.049*knee;
+  xyz[i]+=.015*knee*Math.sign(x);
+  norm[i+1]=mix(ny,ny*cp+nz*sp,weight);
+  norm[i+2]=mix(nz,nz*cp-ny*sp,weight)
+ }
  }
  skinGeo.attributes.position.needsUpdate=skinGeo.attributes.normal.needsUpdate=true
 }
@@ -4715,7 +4762,7 @@ const lids=eyes.map(eye=>{
 const wetMud=new T.MeshStandardMaterial({color:0x99532d,roughness:.28,side:T.DoubleSide});
 const spray=new T.InstancedMesh(new T.SphereGeometry(1,10,7),new T.MeshStandardMaterial({roughness:.29}),160);
 spray.count=0;spray.frustumCulled=false;scene.add(spray);
-const drops=Array.from({length:160},()=>({p:new V(),v:new V(),radius:0,tint:new T.Color()}));
+const drops=Array.from({length:160},()=>({p:new V(),v:new V(),radius:0,tint:new T.Color(),splash:false}));
 const bead=new T.Object3D(),flightAxis=new V();
 let dropIndex=0,crownIndex=0;
 const crowns=Array.from({length:6},()=>{
@@ -4731,28 +4778,102 @@ function waveAt(p,size){
  w.age=0;w.size=min(size,(.94-r)*2.6);
  w.ring.material.color.setHex(water?0xe5ffff:0xffcf95);w.ring.position.set(p.x,water?.05:.034,p.z)
 }
-function sprayFan(p,angle,power,count,spread,water=false){
+function sprayFan(p,angle,power,count,spread,water=false,leap=false){
  for(let i=0;i<count;i++){
   let d=drops[dropIndex++%drops.length],a=angle+range(-spread,spread);
   let speed=range(.84,2.65)*power;
-  d.p.copy(p);d.p.y=mudY+.075;
+  d.p.copy(p);d.p.y=mudY+.075;d.splash=leap;
   d.v.set(sin(a)*speed,range(1.85,4.55)*power,cos(a)*speed);
   d.radius=(water?range(.034,.097):range(.024,.083))*(.52+.48*power);
   d.tint.setHex(water?(i%3?0x85eaff:0xecffff):i%4===0?0xd28b50:i%3===0?0x743b25:0xa55c32)
  }
 }
-function splash(p,power,landingHit=false){
+function splash(p,power,landingHit=false,leap=false){
  waveAt(p,1.42*power);
  let crown=crowns[crownIndex++%crowns.length];
  crown.age=0;crown.power=power;crown.rim.position.set(p.x,mudY+.012,p.z);
  crown.rim.rotation.y=range(0,tau);
- const n=landingHit?8:2;
+ const n=landingHit||leap?8:2;
  for(let i=0;i<n;i++){
   let angle=heading+PI/2+tau*i/n;
   let from=new V(p.x+.53*sin(angle),mudY,p.z+.53*cos(angle));
-  if(mudRadius(from.x,from.z)<.98)sprayFan(from,angle,power,landingHit?6:15,landingHit?.44:.97)
+  if(mudRadius(from.x,from.z)<.98)sprayFan(from,angle,power,landingHit?6:leap?3:15,landingHit||leap?.44:.97,false,leap)
  }
  sound(380,100,.16,true,.1);sound(170,65,.17)
+}
+// Keep jump spray on the same ballistic path as the visible droplets.
+// Fan the spray toward nearby pigs without tracking them after launch.
+function jumpSplash(p,power,landing){
+ splash(p,power,landing,true);
+ for(let pig of herd){
+  let q=pig.root.position,s=pig.root.scale.x,dx=q.x-p.x,dz=q.z-p.z,dist=hypot(dx,dz);
+  if(dist<.1||dist>(landing?2.33:1.54)+.62*s)continue;
+  let start=mudRadius(p.x+.45*dx/dist,p.z+.45*dz/dist)<.97?.45:0;
+  const x=p.x+start*dx/dist,z=p.z+start*dz/dist;
+  for(let i=0;i<(landing?3:1);i++){
+   let d=drops[dropIndex++%drops.length];
+   // The high arc comes down over a shoulder, the low ones catch the sides.
+   let time=i===2?.68*sqrt(s):.14+.17*(dist-start);
+   let side=s*(i===2?range(-.3,.3):(i?-1:1)*range(.38,.57));
+   let high=q.y+s*(i===2?1.18:range(.79,1.07));
+   d.p.set(x,mudY+.085,z);
+   d.v.set((q.x-x+side*dz/dist)/time,(high-d.p.y)/time+5.5*time,(q.z-z-side*dx/dist)/time);
+   d.radius=landing?.081:.058;d.splash=true;d.tint.setHex(i?0x834427:0xa55c32)
+  }
+ }
+}
+const splashPoint=new V();
+function splatter(d){
+ for(let pig of herd){
+  let q=pig.root.position,s=pig.root.scale.x;
+  if(abs(q.x-d.p.x)>s*1.1+d.radius||abs(q.z-d.p.z)>s*1.1+d.radius)continue;
+  let hit=pig.torso.worldToLocal(splashPoint.copy(d.p)),r=d.radius/s;
+  let w=pig.plump?.876:.577,h=pig.plump?.835:.554,z=pig.plump?.904:.972;
+  if((hit.x/(w+r))**2+((hit.y-(pig.plump?.148:0))/(h+r))**2+(hit.z/(z+r))**2>1)continue;
+  // Store the mark on the undeformed skin at the nearest posed vertex.
+  let xyz=pig.geo.attributes.position.array,nearest=Infinity,k=0;
+  for(let i=0;i<xyz.length;i+=3){
+   let d2=(xyz[i]-hit.x)**2+(xyz[i+1]-hit.y)**2+(xyz[i+2]-hit.z)**2;
+   if(d2<nearest){nearest=d2;k=i}
+  }
+  let marks=pig.splats,base=pig.bind;
+  if(marks.length>=10)marks.shift();
+  marks.push({x:base[k],y:base[k+1],z:base[k+2],r:clamp(.062+1.58*d.radius/sqrt(s),.082,.215)});
+  pig.freshMud=true;return true
+ }
+ return false
+}
+// One attribute per pig. Repaint only after a strike or while wading in clean water.
+function updateSplats(pig,dt){
+ const marks=pig.splats;
+ if(!marks.length)return;
+ let pos=pig.root.position;
+ if(pond(pos.x,pos.z)<.92){
+  for(let j=marks.length-1;j>=0;j--){
+   if((marks[j].r-=.115*dt)<=0)marks.splice(j,1)
+  }
+  if(marks.length&&!pig.freshMud&&elapsed<pig.nextWash)return;
+  pig.nextWash=elapsed+.08
+ }else if(!pig.freshMud)return;
+ pig.freshMud=false;
+ let field=pig.geo.attributes.npcMud,base=pig.bind;
+ field.array.fill(-1);
+ for(let m of marks){
+  let limit=m.r+.125;
+  for(let i=0,j=0;i<base.length;i+=3,j++){
+   let x=base[i]-m.x,y=base[i+1]-m.y,z=base[i+2]-m.z;
+   if(abs(x)>limit||abs(y)>limit||abs(z)>limit)continue;
+   let edge=1+.17*sin(37*x+22*y)*cos(29*z-27*y)+.12*sin(36*z-19*x+31*y);
+   let value=m.r*edge-sqrt(x*x+.84*y*y+z*z);
+   // Preserve a readable expression even when the pig faces the splash.
+   if(base[i+2]>.52){
+    let eyeX=pig.plump?.253:.215,eyeY=pig.plump?.182:0;
+    value=min(value,hypot(abs(base[i])-eyeX,base[i+1]-eyeY)-.089)
+   }
+   field.array[j]=max(field.array[j],value)
+  }
+ }
+ field.needsUpdate=true
 }
 function updateSpray(dt){
  let k=0;
@@ -4760,9 +4881,10 @@ function updateSpray(dt){
   if(!d.radius)continue;
   let {p,v,radius:r}=d;
   v.y-=11*dt;p.addScaledVector(v,dt);
+  if(d.splash&&p.y>=mudY&&splatter(d)){d.splash=false;d.radius=0;continue}
   if(v.y<0&&p.y<=height(p.x,p.z)+.035){
    if(r>.059)waveAt(p,r*4.6);
-   d.radius=0;continue
+   d.splash=false;d.radius=0;continue
   }
   bead.position.copy(p);
   bead.quaternion.setFromUnitVectors(upAxis,flightAxis.copy(v).normalize());
@@ -4834,6 +4956,7 @@ const tracks=(()=>{
 })();
 // Each contact band stores exposure, independent of the short-lived hoof prints.
 // Bake irregular lobes in body coordinates so they stay attached through a roll.
+const lookUniform={value:0};
 const coat=(()=>{
  const smooth=T.MathUtils.smoothstep,points=rest.slice(),normals=baseNormals.slice();
  const edges=new T.BufferAttribute(new Float32Array(rest.length).fill(-1),3);
@@ -4845,10 +4968,17 @@ const coat=(()=>{
  const count=rest.length/3,band=new Float32Array(count),mask=new Float32Array(count);
  const field=new Float32Array(count),dustField=new Float32Array(count),specks=new Float32Array(count);
  const grain=new Float32Array(count),bulge=new Float32Array(count);
+ const split=new Float32Array(count),spotMask=new Float32Array(count);
+ skinGeo.setAttribute('split',new T.BufferAttribute(split,1));
  for(let j=0;j<count;j++){
   let i=3*j,x=rest[i],y=rest[i+1],z=rest[i+2];
   let fleck=cos(26*x+19*y-21*z)+.6*sin(37*z-27*x+18*y);
   band[j]=smooth(y+.025*fleck,-.338,-.204);
+  split[j]=x-.049*sin(6*y+2*z)-.025*sin(5*z);
+  // Keep mud freckles off the snout and eye sockets, even while peeking out.
+  let eye=smooth(hypot(abs(x)-.215,y),.072,.141);
+  let nose=smooth(hypot(x,(y+.16)*1.36),.197,.266);
+  spotMask[j]=1-smooth(z,.63,.84)*(1-eye*nose);
   mask[j]=(1-smooth(z,.64,.925))*smooth(y,-.74,-.695);
   field[j]=.196*sin(8*z+1.84*sin(6*x-5*y))+.152*cos(10*x+9*y+1.35*cos(6*z))
           +.132*sin(16*z+11*x-10*y)+.059*fleck;
@@ -4869,7 +4999,8 @@ const coat=(()=>{
  }
  // Rebuild a single continuous raised surface, reusing the pig's own topology.
  function sculptCoat(){
-  if(!back.mud&&!back.earth&&!belly.mud&&!belly.earth){
+  let look=lookUniform.value;
+  if(look<3&&!back.mud&&!back.earth&&!belly.mud&&!belly.earth){
    points.set(rest);normals.set(baseNormals);edges.array.fill(-1);edges.needsUpdate=true;return
   }
   for(let j=0,i=0;j<count;j++,i+=3){
@@ -4881,11 +5012,14 @@ const coat=(()=>{
    let shield=1.3*(1-edge);
    let w=f+.56*mud+.27*foot+.24*specks[j]-.372-shield-(1-smooth(mud,0,.14))*.92;
    let d=dustField[j]+.53*dirt+.06*foot-.362-shield-(1-smooth(dirt,0,.14))*.92;
+   // Permanent markings use the existing relief without writing exposure timers.
+   if(look===3)d=max(d,dustField[j]+.27*foot+.16*specks[j]-.121-(1-spotMask[j]));
+   if(look===4)w=max(w,f+.23*foot+.23*specks[j]-.028-(1-spotMask[j]));
    edges.setXYZ(j,w,d,shade);
    let wet=smooth(w,-.067,.074),dry=smooth(d,-.092,.096)*(1-wet);
-   let rollOff=1-smooth(rest[i+2],.52,.84);
-   let height=rollOff*(1-.69*foot)*(.005+.028*smooth(f+.38*mud,.19,.73)+.016*specks[j]);
-   let h=bulge[j]=wet*height+dry*rollOff*(.004+.011*smooth(dustField[j]+.37*dirt,.24,.69));
+   let rollOff=1-smooth(rest[i+2],.52,.84)*(look>=3?.57:1);
+   let height=rollOff*(1-.69*foot)*(.005+.028*smooth(f+.38*max(mud,look===4?.66:0),.19,.73)+.016*specks[j]);
+   let h=bulge[j]=wet*height+dry*rollOff*(.004+.011*smooth(dustField[j]+.37*max(dirt,look===3?.55:0),.24,.69));
    points[i]=rest[i]+baseNormals[i]*h;
    points[i+1]=rest[i+1]+baseNormals[i+1]*h;
    points[i+2]=rest[i+2]+baseNormals[i+2]*h
@@ -4919,7 +5053,8 @@ const coat=(()=>{
   lastBackMud=back.mud;lastBackEarth=back.earth;lastBellyMud=belly.mud;lastBellyEarth=belly.earth;
   next=elapsed+.092;sculptCoat()
  }
- return {points,normals,update}
+ function setLook(id){lookUniform.value=id;sculptCoat()}
+ return {points,normals,update,setLook}
 })();
 function coatFeet(actor,amount){
  // NPC hooves retain their independent, lightweight track tint.
@@ -5470,7 +5605,7 @@ function nearbyHay(){
  })
 }
 function useHay(pile){
- if(hiding){hiding.out=true;return}
+ if(hiding){wardrobe.leave(true);return}
  if(!active)ready();
  let p=player.position,x=p.x-pile.x,z=p.z-pile.z,d=hypot(x,z);
  let out=Math.atan2(x,z),toward=out+PI-heading,pan=out-yaw;
@@ -5489,6 +5624,7 @@ function useHay(pile){
   pan:Math.atan2(sin(pan),cos(pan)),tilt:.16-pitch,t:0,leave:0,focus:0,opening:0,orbit:0,out:false};
  runVelocity.setScalar(0);
  stride=turnRate=bend=bracePull=dipPull=airPose=0;down=false;
+ wardrobe.enter();
  sound(1080,0,.35,true,.052)
 }
 function hidePose(dt){
@@ -5538,6 +5674,7 @@ function hidePose(dt){
  if(t===1.5&&!h.hidden){h.hidden=true;sound(840,0,.22,true,.04)}
  goldenWake.update(player.position,false,dt);wallow(dt);
  if(exit===1){
+  document.body.classList.remove("dressing");
   hiding=null;stride=bend=0;body.position.set(0,.732,0);body.rotation.set(0,0,0);
   blob.position.x=blob.position.z=0;pile.mound.rotation.set(0,0,0)
  }
@@ -5577,7 +5714,7 @@ function ringDinner(){
  }).sort((a,b)=>a.root.position.distanceToSquared(bell.position)-b.root.position.distanceToSquared(bell.position));
  let empty=!trough.slots.some(Boolean);
  let items=trough.slots.filter(Boolean).sort((a,b)=>a.slot-b.slot);
- let waiting=[[1.32,2.86],[3.82,.34],[6.25,-.48],[1.74,.75],[-.62,3.2],[4.14,-1.96],[7.14,-2.4],[1.26,-1.55],[-.61,.36],[5,-3.7],[2,-3.7]];
+ let waiting=[[1.32,2.86],[3.82,.34],[6.25,-.48],[1.74,.75],[-.62,3.2],[4.14,-1.96],[7.14,-2.4],[1.26,-1.55],[-.61,.36],[5,-3.7],[2,-3.7],[-1.4,-2.3],[.1,-4.8],[-3.1,.3],[2.3,4.9]];
  let seats=[7.31,5.74,4.13],taken=[];
  for(let pig of diners){
   let s=pig.root.scale.x;
@@ -6642,7 +6779,8 @@ function secondaryMotion(dt,bob){
   e.sway.v-=steer*.19;
   let flap=e.flap.step(-.052+.128*load+bounce+.085*stride+side*(.014*turnRate+.052*stride*bob)+.13*kick+.06*bite,dt,.39);
   e.hinge.rotation.x=-flap-.052;
-  e.hinge.rotation.z=e.sway.step(.14*lateral-turnRate*.018+side*.035*stride*bob,dt,.23)
+  e.hinge.rotation.x-=.475*crouch.amount;
+  e.hinge.rotation.z=e.sway.step(.14*lateral-turnRate*.018+side*.035*stride*bob,dt,.23)+side*.315*crouch.amount
  }
  // The loop has no independent joints or stretch, even during a sprint.
  tailBounce.v+=accel*.45;
@@ -6751,7 +6889,7 @@ function canCatch(o){
 }
 function pickup(o){
  if(held||o.state!=='loose'&&!canCatch(o))return;
- o.v?.setScalar(0);o.spin?.setScalar(0);o.slide=o.near=null;o.toTable=o.offered=false;
+ o.v?.setScalar(0);o.spin?.setScalar(0);o.slide=o.near=null;o.toTable=o.offered=o.gift=false;
  for(let pig of herd)if(pig.target===o)pig.target=null;
  outline(o,false);focus=null;
  for(let spring of [gripSwing,gripPitch,gripRoll])spring.v=spring.x=0;
@@ -6782,7 +6920,7 @@ function eat(){
  if(held.bites===(held.food?.stages||portions).length){meals.set(held.kind,elapsed);mouth.remove(held.g);consumed(held);held=null;down=false;hint=0;return}
  showPortion(held);held.g.position.set(0,0,0)
 }
-document.addEventListener('pointerlockerror',()=>{$('guide').innerHTML='按住右键拖动视角';$('guide').style.opacity=1;setTimeout(()=>{$('guide').style.opacity=0},4000)});
+document.addEventListener('pointerlockerror',()=>{$('guide').innerHTML='按住右键拖动视角　空嘴左键攻击';$('guide').style.opacity=1;setTimeout(()=>{$('guide').style.opacity=0},4000)});
 function cancel(){if(pulling)resetSprout(pulling);pulling=null;pull=0}
 let yaw=.035,pitch=.324,distance=6.45,heading=0,elapsed=0,phase=0,stride=0;
 const cull=new T.Sphere(),frustum=new T.Frustum(),aimPoint=new V(),vp=new T.Matrix4();
@@ -6793,12 +6931,16 @@ function view(dt=.016){
  if(f){
   // Frame the emerging snout while keeping the user's orbit and zoom intact.
   let h=hiding,forward=h.d-h.pile.r-.31;
-  anchor.x-=h.u*forward*f;anchor.z-=h.v*forward*f;anchor.y+=.51*f;
+  anchor.x-=h.u*forward*f;anchor.z-=h.v*forward*f;anchor.y+=.44*f;
   azimuth+=f*(h.pan+h.orbit);elevation=clamp(elevation+f*h.tilt,-.39,1.34)
  }
  let offset=new V(sin(azimuth)*cos(elevation),sin(elevation),cos(azimuth)*cos(elevation));
  let len=distance*(touch?clamp(.67+.31*innerHeight/innerWidth,1,1.55):1);
- len=mix(len,min(len,touch&&innerHeight>innerWidth?2.68:3.49),f);
+ if(f){
+  // Fit the face in narrow viewports without making it tiny in landscape.
+  let fit=.36+.63*innerHeight/(innerWidth*Math.tan(camera.fov*PI/360));
+  len=mix(len,max(fit,touch?2.08:2.58),f)
+ }
  cameraArm=min(len,mix(cameraArm,len,1-Math.exp(-8*dt)));
  camera.position.copy(anchor).addScaledVector(offset,cameraArm);
  // Keep the raised bank out of the line of sight when leaving the mud.
@@ -6841,7 +6983,7 @@ function ready(){
 }
 function reset(){clearPads();chargeStart=null;keys.clear();down=drag=false;lastCursor=null;cancel()}
 const canvas=renderer.domElement;
-const instructions='<kbd>点击画面</kbd> 自由视角　<kbd>WASD</kbd> 移动　<kbd>Shift</kbd> 疾跑　<kbd>空格</kbd> 跳跃　滚轮缩放　<kbd>F</kbd> 攻击　<kbd>G</kbd> 强化　<kbd>B</kbd> 表情　<kbd>F1</kbd> 隐藏';
+const instructions='<kbd>点击画面</kbd> 自由视角　<kbd>WASD</kbd> 移动　<kbd>Shift</kbd> 疾跑　<kbd>左 Ctrl</kbd> 下蹲（前进先按 W）　<kbd>空格</kbd> 跳跃　滚轮缩放　<kbd>左键</kbd> 空嘴攻击　<kbd>G</kbd> 强化　<kbd>B</kbd> 表情　<kbd>F1</kbd> 隐藏'.split('　').map(item=>'<span>'+item+'</span>').join('　');
 const fingers=new Map(),stick={x:0,y:0};
 let sprint=false;
 const previewButtons=Array.from($('previews').querySelectorAll('button'));
@@ -6870,13 +7012,47 @@ function moveStick(x,y){
  if(gain>0)standUp();
  $('nub').style.transform='translate('+stick.x*r+'px,'+(-stick.y*r)+'px)'
 }
+// A tap completes one bow. Hold either input to stay low until release.
+const crouch=(()=>{
+ const heldBy=new Set(),button=$('crouch');
+ const lower=.16,hold=.39,rise=.20;
+ let active=false,age=0,from=0;
+ function free(){
+  return !hiding&&!airborne&&!bed.load&&rollTime<0&&!pulling&&!preview&&!pendingPreviews.length&&chargeStart===null&&!down
+ }
+ function cancel(){
+  heldBy.clear();active=false;state.amount=0;
+  button.classList.remove('pressed');button.setAttribute('aria-pressed','false')
+ }
+ function press(id){
+  if(standUp()||!free()){cancel();return}
+  if(!heldBy.size){age=0;from=state.amount}
+  heldBy.add(id);active=true;button.setAttribute('aria-pressed','true')
+ }
+ function release(id,aborted=false){
+  if(heldBy.delete(id)&&aborted&&!heldBy.size)cancel()
+ }
+ function update(dt){
+  if(!active)return;
+  if(!free()){cancel();return}
+  age+=dt;
+  if(heldBy.size)age=min(age,hold);
+  let ease=T.MathUtils.smoothstep;
+  state.amount=mix(from,1,ease(age,0,lower))*(1-ease(age,hold,hold+rise));
+  if(age>=hold+rise)cancel()
+ }
+ const state={amount:0,press,release,cancel,update,
+  get keyboard(){return heldBy.has('ControlLeft')},get drop(){return .067*this.amount},get pitch(){return .074*this.amount}};
+ return state
+})();
 function clearPads(){
+ crouch.cancel();
  fingers.clear();stick.x=stick.y=0;sprint=false;
  $('nub').style.transform='';$('dash').setAttribute('aria-pressed','false');
  for(let b of $('pad').querySelectorAll('button'))b.classList.remove('pressed')
 }
 window.addEventListener('pointerdown',e=>{
- if(e.target.closest('#moods,#smile,#previews,#power'))return;
+ if(e.target.closest('#moods,#smile,#previews,#power,#closet'))return;
  $('moods').hidden=true;
  if(e.pointerType==='mouse'||e.pointerType==='')return;
  if(!touch)touchMode(true);
@@ -6892,6 +7068,7 @@ window.addEventListener('pointerdown',e=>{
  if(id==='stick')moveStick(e.clientX,e.clientY);
  if(id==='dash'&&!standUp())$('dash').setAttribute('aria-pressed',String(sprint=!sprint));
  if(id==='hop')jump();
+ if(id==='crouch')crouch.press(e.pointerId);
  if(id==='roll')roll();
  if(id==='attack')requestPreview(0);
  if(id==='use'){
@@ -6921,6 +7098,7 @@ function endTouch(e){
  fingers.delete(e.pointerId);f.el.classList.remove('pressed');
  if(f.id==='stick'){stick.x=stick.y=0;$('nub').style.transform=''}
  if(f.id==='use'){down=false;cancel()}
+ if(f.id==='crouch')crouch.release(e.pointerId,e.type!=='pointerup');
  if(f.id==='toss'){if(e.type==='pointerup')finishThrow();else chargeStart=null}
 }
 for(let event of ['pointerup','pointercancel','lostpointercapture'])window.addEventListener(event,endTouch);
@@ -6946,14 +7124,21 @@ function interact(){
 }
 document.addEventListener('pointerlockchange',()=>{locked=document.pointerLockElement===canvas;if(!locked){reset();$('guide').style.opacity=1}})
 canvas.onmousedown=e=>{
- if(e.sourceCapabilities?.firesTouchEvents||e.button===0&&held&&standUp())return;
+ const left=e.button===0;
+ if(e.sourceCapabilities?.firesTouchEvents||left&&(hiding||standUp()))return;
  ready();
- if(!locked){
- if(e.button===0&&held){down=chargeStart===null;return}
- if(e.button===0){try{canvas.requestPointerLock({unadjustedMovement:true})?.catch(err=>{if(err.name==='NotSupportedError')canvas.requestPointerLock()?.catch(()=>{})})}catch{}}
- lastCursor={x:e.clientX,y:e.clientY};drag=true;return
+ // Decide once on press. Neither holding through the last bite nor gaining
+ // pointer lock can start another attack.
+ if(left){
+  if(held){down=chargeStart===null;return}
+  requestPreview(0);
+  if(!locked){
+   try{canvas.requestPointerLock({unadjustedMovement:true})?.catch(err=>{
+    if(err.name==='NotSupportedError')canvas.requestPointerLock()?.catch(()=>{})
+   })}catch{}
+  }
  }
- if(e.button===0&&held&&chargeStart===null)down=true
+ if(!locked){lastCursor={x:e.clientX,y:e.clientY};drag=true}
 };
 canvas.oncontextmenu=e=>e.preventDefault();
 window.addEventListener('mouseup',e=>{drag=false;if(e.button===0)down=false});
@@ -6972,22 +7157,35 @@ function orbit(e){
 window.addEventListener('mousemove',orbit);
 canvas.onwheel=e=>{e.preventDefault();distance=clamp(distance*Math.exp(e.deltaY*.001),1.84,10)};
 window.addEventListener('keydown',e=>{
+ if(e.code==='ControlLeft'){if(!e.repeat)crouch.press(e.code);return}
+ if(crouch.keyboard&&e.ctrlKey&&/^Key[WASDERQGB]$/.test(e.code))e.preventDefault();
+ if(hiding){
+  if(['KeyA','KeyD','KeyE','Space','ArrowLeft','ArrowRight','Escape'].includes(e.code)){
+   e.preventDefault();
+   if(e.repeat)return;
+   if(e.code==='KeyA'||e.code==='ArrowLeft')wardrobe.browse(-1);
+   else if(e.code==='KeyD'||e.code==='ArrowRight')wardrobe.browse(1);
+   else wardrobe.leave(e.code==='KeyE')
+  }
+  return
+ }
  if(!e.repeat&&e.code==='KeyB'){toggleMoods();return}
  if(!e.repeat&&/^Digit[0-7]$/.test(e.code)){chooseMood(+e.code.slice(-1));return}
  if(e.code==='Escape')$('moods').hidden=true;
  if(e.code==='Space'){e.preventDefault();if(!e.repeat)jump();return}
  if(e.code==='F1'){e.preventDefault();if(!e.repeat)$('hud').hidden=!$('hud').hidden;return}
- if(e.repeat||e.code==='KeyF'&&keys.has('KeyF'))return;
- keys.add(e.code);
- if(/^Key[WASD]$/.test(e.code)||e.code==='Escape'||e.code.startsWith('Shift'))standUp();
+ if(e.repeat)return;
+ const motion=/^Key[WASD]$/.test(e.code)||e.code.startsWith('Shift');
+ if(motion)keys.add(e.code);
+ if(motion||e.code==='Escape')standUp();
  if(e.code==='Escape')chargeStart=null;
  if(e.code==='KeyG')$('power').click();
- if(e.code==='KeyF')$('attack').click();
  if(e.code==='KeyR')roll();
  if(e.code==='KeyQ')beginThrow();
  if(e.code==='KeyE')interact()
 });
 window.addEventListener('keyup',e=>{keys.delete(e.code);
+ if(e.code==='ControlLeft')crouch.release(e.code);
  if(e.code==='KeyQ')finishThrow();
  if(e.code==='KeyE')cancel()});
 window.addEventListener('blur',reset);
@@ -7012,13 +7210,17 @@ function hud(){
    else if(a){cx=50;cy=max(22,(!active||hint>0?124:85)*100/innerHeight)}
    if(a&&innerWidth<=740)cy=max(cy,((!active||hint>0?155:119)+max(0,$('previews').offsetTop-14))*100/innerHeight)
  }
+ if(stack&&!touch){
+  cx=clamp(cx,9700/innerWidth,100-9700/innerWidth);
+  cy=max(cy,13000/innerHeight)
+ }
  $('aim').style.left=cx+'%';$('aim').style.top=cy+'%';
  $('action').style.left=cx+'%';$('action').style.top='calc('+cy+'% - 57px)';
  let label=charging?(frac===1?'已蓄满，松开 <kbd>Q</kbd> 丢出':'蓄力中，松开 <kbd>Q</kbd> 丢出'):focus?(focus.state==='rooted'?'长按 <kbd>E</kbd> 拔萝卜':'<kbd>E</kbd> 叼起来'):'';
  if(touch)label=charging?(frac===1?'已蓄满，松手丢出':'蓄力中，松手丢出'):focus?(focus.state==='rooted'?'长按拔出':'点击叼起'):'';
  if(focus?.food&&focus.state==='rooted')label=(touch?'长按拔出':'长按 <kbd>E</kbd> 拔出')+focus.food.name;
  else if(focus?.food)label=(touch?'点击叼起':'<kbd>E</kbd> 叼起')+focus.food.name;
- if(stack)label=(touch?'点击':'<kbd>E</kbd> ')+(hiding?'钻出草堆':'钻进草堆');
+ if(stack)label=(touch?'点击':'<kbd>E</kbd> ')+'钻进草垛换装';
  if(ringing)label=(touch?'点击':'<kbd>E</kbd> ')+'敲铃开饭 · '+trough.slots.filter(Boolean).length+'/5';
  if($('action').innerHTML!==label)$('action').innerHTML=label;
  let tip=!charging&&hint>0&&$('guide').style.opacity!=='1'?'长按 <kbd>左键</kbd> 啃食　轻按 <kbd>Q</kbd> 丢出，长按蓄力':'';
@@ -7056,9 +7258,10 @@ function advanceRun(dt,p,moving,direction,pace,speed){
  p.addScaledVector(runVelocity,dt)
 }
 function jump(){
- if(hiding){hiding.out=true;return}
+ if(hiding){wardrobe.leave(false);return}
  if(standUp()||airborne||bed.load||pulling)return;
  airborne=true;trampolineFlight=false;verticalSpeed=5.9;
+ if(mudRadius(player.position.x,player.position.z)<.92)jumpSplash(player.position,.73,false);
  verticalKick(verticalSpeed);
  if(held)gripPitch.v+=2.4
 }
@@ -7123,7 +7326,7 @@ function move(dt){
    p.y=nextY;
    if(p.y<=floorY){
      let impact=clamp(-verticalSpeed/6);
-     if(impact>.45&&mudRadius(p.x,p.z)<.92)splash(p,impact*1.12,true);
+     if(impact>.45&&mudRadius(p.x,p.z)<.92)jumpSplash(p,impact*1.12,true);
      airborne=false;trampolineFlight=false;verticalSpeed=0;landing.v-=3.8*impact;
      if(!hitBed)verticalKick(6*impact);
      if(held)gripPitch.v-=3*impact
@@ -7163,6 +7366,7 @@ function move(dt){
  body.position.y=.732+.62*squash+.009*s+stride*(.023-.031*cos(phase*2))-.049*dipPull-.065*bracePull+.038*kick;
  body.rotation.x=-Math.atan(slope)*(1-airPose)-airPose*clamp(verticalSpeed*.03,-.15,.15)+.022*s+.038*stride*bob+.158*dipPull+.08*throwPower()-.103*kick+.079*bite;
  body.rotation.z=.045*bob*stride-.012*turnRate+.024*pull*sin(elapsed*46);
+ body.position.y-=crouch.drop;body.rotation.x+=crouch.pitch;
  body.scale.set(1+.04*bite-.46*squash,1+.009*s-.044*pull+squash,1-.065*bracePull-.32*squash);
  if(!airborne&&!onRock)coat.update(dt,p);
  if(rollTime<0)poseSkin(bob);else stride=0;
@@ -7227,34 +7431,62 @@ const residents=[
  [-1.95,-8.66,.56+Math.random()*.18,1],[6.61,2.19,regularSize(),-1],
  [2.04,2.39,1.96,-1.91,true]
 ];
-for(let [x,z,size,yaw0,plump=false] of residents){
- const root=player.clone(),part=name=>root.getObjectByName(name);
+// Shared NPC material, local mud mask. Hoof tint and camera fading stay independent.
+const npcHide=hide.material.clone();
+npcHide.onBeforeCompile=shader=>{
+ peach.onBeforeCompile(shader);
+ shader.vertexShader='attribute float npcMud; varying float vMud;\n'+shader.vertexShader.replace(
+  '#include <color_vertex>','#include <color_vertex>\nvMud=npcMud;');
+ shader.fragmentShader='varying float vMud;\n'+shader.fragmentShader.replace('#include <color_fragment>',`
+  #include <color_fragment>
+  float rim=clamp(.7*fwidth(vMud),.005,.035);
+  float stain=smoothstep(-rim,rim,vMud);
+  diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.174,.051,.018)*(.93+vMud),stain);
+ `).replace('#include <roughnessmap_fragment>',`
+  #include <roughnessmap_fragment>
+  roughnessFactor=mix(roughnessFactor,.40,stain);
+ `)
+};
+// Capture the plain rig once, before player outfits, snacks and preview FX are added.
+const residentRig=player.clone();
+function addResident(x,z,size,yaw0,plump=false){
+ const root=residentRig.clone(),part=name=>root.getObjectByName(name);
+ let shadow;
  scene.add(root);root.scale.setScalar(size);
  root.position.set(x,pigGround(x,z,size),z);root.rotation.y=yaw0;
  root.traverse(o=>{
   if(o.geometry===sphere)o.geometry=pigSphere;
   if(o.geometry===snout)o.geometry=pigNose;
-  if(o.material===soft)o.material=soft.clone()
+  if(o.material===soft){shadow=o.material=soft.clone();shadow.opacity=1}
  });
  let source=plump?plumpMesh:pigSkin,geo=source.clone();
  if(plump)fitPlumpFace(part);
- part('skin').geometry=geo;
- herd.push({root,geo,source,plump,bind:plump?plumpRest:pigRest,weights:plump?plumpWeights:pigWeights,mouth:part('mouth'),torso:part('torso'),head:part('face'),curl:part('curl'),
+ geo.setAttribute('npcMud',new T.BufferAttribute(new Float32Array(geo.attributes.position.count).fill(-1),1));
+ part('skin').geometry=geo;part('skin').material=npcHide;
+ const pig={root,geo,source,plump,shadow,splats:[],bind:plump?plumpRest:pigRest,weights:plump?plumpWeights:pigWeights,mouth:part('mouth'),torso:part('torso'),head:part('face'),curl:part('curl'),
   ears:[part('ear0'),part('ear1')],eyes:[part('eye0'),part('eye1')],
   goal:root.position.clone(),wait:herd.length*.45,
-  phase:herd.length*1.39,pace:0,speed:1,blink:1+herd.length*.74})
+  phase:herd.length*1.39,pace:0,speed:1,blink:1+herd.length*.74};
+ if(plump){pig.feeds=0;pig.extras=new Set()}
+ herd.push(pig);return pig
 }
+for(let args of residents)addResident(...args);
 // Leave NPC materials shared. The player gets antialiased wet and dry boundaries.
 hide.material=hide.material.clone();
 hide.material.onBeforeCompile=shader=>{
  peach.onBeforeCompile(shader);
- shader.vertexShader='attribute vec3 coatEdge; varying vec3 vCoat;\n'+shader.vertexShader.replace(
-  '#include <color_vertex>','#include <color_vertex>\nvCoat=coatEdge;');
- shader.fragmentShader='varying vec3 vCoat;\n'+shader.fragmentShader.replace('#include <color_fragment>',`
+ shader.uniforms.look=lookUniform;
+ shader.vertexShader='attribute vec3 coatEdge; attribute float split; varying float vSplit; varying vec3 vCoat;\n'+shader.vertexShader.replace(
+  '#include <color_vertex>','#include <color_vertex>\nvCoat=coatEdge;vSplit=split;');
+ shader.fragmentShader='uniform float look; varying float vSplit; varying vec3 vCoat;\n'+shader.fragmentShader.replace('#include <color_fragment>',`
   vec2 width=clamp(.72*fwidth(vCoat.xy),vec2(.008,.028),vec2(.078,.098));
   vec2 cover=smoothstep(-width,width,vCoat.xy);
-  vec3 skin=mix(vColor.rgb,vec3(.54,.416,.248)*vCoat.z,cover.y);
-  diffuseColor.rgb*=mix(skin,vec3(.177,.097,.051)*vCoat.z,cover.x);
+  float seam=max(.001,fwidth(vSplit)*.64);
+  vec3 base=diffuseColor.rgb;
+  if(look==1.)base=vec3(.03,.028,.041);
+  if(look==2.)base=mix(vec3(1.,.94,.84),vec3(.03,.028,.041),smoothstep(-seam,seam,vSplit));
+  vec3 skin=mix(vColor.rgb*base,diffuseColor.rgb*vec3(.54,.416,.248)*vCoat.z,cover.y);
+  diffuseColor.rgb=mix(skin,diffuseColor.rgb*vec3(.177,.097,.051)*vCoat.z,cover.x);
  `).replace('#include <roughnessmap_fragment>',`
   #include <roughnessmap_fragment>
   roughnessFactor=mix(roughnessFactor,.395,cover.x);
@@ -7283,13 +7515,18 @@ function wander(pig){
 const RESERVE_CHEW_SECONDS=5, HESITATE_SECONDS=.65;
 function offerFood(o){
  if(o.state!=='loose'||!roots.includes(o)||herd.some(p=>p.target===o))return;
- let q=o.g.position,nearest=null,best=Infinity,claimedByFollower=false;
+ o.gift=true;
+ let q=o.g.position,nearest=null,best=Infinity,claimedByFollower=false,busy=null;
  for(let pig of herd){
-  if(pig.target||pig.snack)continue;
+  if(!pig.plump&&(pig.target||pig.snack))continue;
   let p=pig.root.position,dx=q.x-p.x,dz=q.z-p.z,d=hypot(dx,dz);
   let follower=pig.followUntil>elapsed;
   if(!follower&&(pig.returning||yardDistance(q)>yard.radius||yardDistance(p)>yard.radius))continue;
-  if(d>=2.21+1.04*pig.root.scale.x)continue;
+  if(d>=(pig.plump?3.25:2.21+1.04*pig.root.scale.x))continue;
+  if(pig.plump){
+   if(pig.target||pig.snack){if(!pig.dining)busy=pig;continue}
+   follower=false
+  }
   // Prefer a free pig, then the closest candidate in the same group.
   if(nearest&&follower&&!claimedByFollower)continue;
   if(follower===claimedByFollower&&d>=best)continue;
@@ -7302,7 +7539,7 @@ function offerFood(o){
  if(nearest){
   nearest.target=o;nearest.seekTime=0;nearest.lower=0;
   nearest.pauseBeforePickup=claimedByFollower?HESITATE_SECONDS:0
- }
+ }else if(busy)busy.extras.add(o)
 }
 const carryPose=new T.Quaternion().setFromAxisAngle(new V(0,0,1),-PI/2);
 function takeFood(pig,dining=false){
@@ -7311,8 +7548,8 @@ function takeFood(pig,dining=false){
  o.slide=null;
  if(o===focus){outline(o,false);focus=null}
  pig.target=null;pig.snack=o;pig.snackAge=0;pig.firstBite=o.bites;
- pig.reserving=!dining&&pig.followUntil>elapsed;
- pig.biteAt=dining?elapsed+.78:pig.reserving?max(elapsed+.58,pig.followUntil-RESERVE_CHEW_SECONDS+.29):elapsed+2.6;
+ pig.reserving=!pig.plump&&!dining&&pig.followUntil>elapsed;
+ pig.biteAt=dining||pig.plump?elapsed+.78:pig.reserving?max(elapsed+.58,pig.followUntil-RESERVE_CHEW_SECONDS+.29):elapsed+2.6;
  o.state='carried';o.g.visible=true;
  if(o.leaves)o.leaves.rotation.set(0,0,0);
  pig.mouth.position.y=biteHeight(o)+(pig.plump?.134:0);
@@ -7329,6 +7566,9 @@ function nibble(pig,dt){
  let lift=T.MathUtils.smoothstep(t,0,.27);
  let next=pig.biteAt+(o.bites-pig.firstBite)*.55;
  let chew=T.MathUtils.smoothstep(elapsed,next-.29,next);
+ if(pig.plump&&pig.feeds===GIANT_MEALS-1&&!pig.dining&&o.gift&&o.bites+1===(o.food?.stages||portions).length){
+  pig.torso.scale.set(1+.105*chew,1+.075*chew,1+.105*chew)
+ }
  g.scale.setScalar(mix(pig.startSize,1,lift));
  g.position.copy(pig.startPos).multiplyScalar(1-lift);
  g.position.x+=o.bites===0?.12*chew:0;
@@ -7351,7 +7591,19 @@ function nibble(pig,dt){
     for(let q of herd)if(q.visit?.plate===extra)leaveTable(q);
     pig.visit={spot:new V(extra.g.position.x,0,trough.z-.49-.84*pig.root.scale.x),plate:extra,until:elapsed+6,pause:0}
    }
-  }else recruit(pig)
+  }else{
+   if(pig.plump&&o.gift&&++pig.feeds===GIANT_MEALS)return;
+   recruit(pig);
+   if(pig.plump&&o.gift){
+    showMeals(pig);
+    // Recheck only loose, unclaimed gifts thrown nearby during the previous meal.
+    for(let extra of pig.extras){
+     pig.extras.delete(extra);
+     if(extra.gift&&extra.state==='loose'&&extra.g.position.distanceTo(pig.root.position)<3.25)offerFood(extra);
+     if(pig.target)break
+    }
+   }
+  }
  }else showPortion(o)
 }
 const FOLLOW_SECONDS=300;
@@ -7401,7 +7653,126 @@ function followPace(pig,d,dt){
  pig.followSpeed=mix(pig.followSpeed,desired,1-Math.exp(-dt*(desired>pig.followSpeed?5:9)));
  return min(pig.followSpeed,max(0,d-2.45)/max(.001,dt))
 }
+const GIANT_MEALS=5;
+let puff=null,mealBadge=null;
+function clearMeals(){
+ let {icon}=mealBadge;
+ icon.removeFromParent();icon.material.map.dispose();icon.material.dispose();mealBadge=null
+}
+function showMeals(pig){
+ if(mealBadge)clearMeals();
+ const canvas=document.createElement('canvas');canvas.width=256;canvas.height=64;
+ const c=canvas.getContext('2d');
+ c.fillStyle='#4d3224d9';c.beginPath();c.roundRect(4,4,248,56,28);c.fill();
+ for(let i=0;i<GIANT_MEALS;i++){
+  c.fillStyle=i<pig.feeds?'#ffde77':'#fff4df60';
+  c.beginPath();c.arc(42+i*43,32,i<pig.feeds?13:10,0,tau);c.fill()
+ }
+ const map=new T.CanvasTexture(canvas);map.colorSpace=T.SRGBColorSpace;
+ const icon=new T.Sprite(new T.SpriteMaterial({map,depthWrite:false,depthTest:false}));
+ icon.renderOrder=2;scene.add(icon);mealBadge={icon,pig,expires:elapsed+3.6}
+}
+function updateMeals(){
+ let {icon,pig,start,expires}=mealBadge,t=(elapsed-(start??elapsed))/1.32;
+ if(t>=1||elapsed>=expires||!pig.root.parent){clearMeals();return}
+ // Keep the five dots legible near the edge of the viewport and on phones.
+ let p=icon.position.copy(pig.root.position);p.y+=3.96+.24*t;
+ let depth=-p.applyMatrix4(camera.matrixWorldInverse).z;
+ icon.visible=pig.root.visible&&depth>.25;
+ if(!icon.visible)return;
+ mealBadge.start??=elapsed;
+ let unit=2*depth*Math.tan(camera.fov*PI/360)/innerHeight;
+ let width=clamp(1.64/unit,82,touch?110:150),size=width*unit;
+ p.applyMatrix4(camera.projectionMatrix);
+ let margin=(width+8)/innerWidth;
+ p.x=clamp(p.x,margin-1,1-margin);
+ p.y=clamp(p.y,-.75,1-(128+width*.25)/innerHeight);
+ if(touch&&innerWidth<=740&&p.y>1-276/innerHeight){
+  // The compact controls leave a clear strip between the two top buttons.
+  p.x=0;p.y=1-72/innerHeight
+ }else if($('action').textContent){
+  let cx=parseFloat($('aim').style.left)/50-1,cy=1-parseFloat($('aim').style.top)/50;
+  let gap=(width+174)/innerWidth;
+  if(abs(cx-p.x)<gap&&abs(cy+38/innerHeight-p.y)<138/innerHeight){
+   p.x=clamp(cx+(cx>0?-gap:gap),margin-1,1-margin)
+  }
+ }
+ p.unproject(camera);
+ icon.scale.set(size,size*.25,1).multiplyScalar(.8+.2*T.MathUtils.smoothstep(t,0,.14));
+ icon.material.opacity=1-T.MathUtils.smoothstep(t,.68,1)
+}
+// Make room once, after the current herd step. No running iterator sees a new pig twice.
+function splitGiant(parent){
+ const centre=parent.root.position,angle=parent.root.rotation.y;
+ herd.splice(herd.indexOf(parent),1);
+ parent.root.removeFromParent();parent.geo.dispose();parent.shadow.dispose();
+ const blockers=obstacles.filter(o=>abs(o.x-centre.x)<20&&abs(o.z-centre.z)<20);
+ for(let o of wholeMelons)blockers.push({...o.g.position,r:o.r});
+ blockers.push({...player.position,r:1.04});
+ for(let n of herd)blockers.push({...n.root.position,r:n.root.scale.x*(n.plump?.96:1.03)});
+ const count=Math.random()<.5?4:5;
+ for(let i=0;i<count;i++){
+  const size=range(.84,1.04),bearing=angle+tau*i/count;
+  // Search successive rings, testing the landing point and a clear line back
+  // to the original pig. Never put a piglet on the other side of a fence.
+  search:for(let r=1.87;r<17;r+=.52)for(let j=0;j<32;j++){
+   const yaw=bearing+(j%2?1:-1)*Math.ceil(j/2)*tau/32,u=sin(yaw),v=cos(yaw);
+   const x=centre.x+r*u,z=centre.z+r*v;
+   if(max(abs(x),abs(z))>148.7)continue;
+   if(abs(x)<2.55&&min(abs(z-pen.back),abs(z-pen.front))<1.5||
+      abs(z+.3)<2.55&&abs(abs(x)-pen.halfWidth)<1.5)continue;
+   if(blockers.some(o=>{
+    let dx=o.x-centre.x,dz=o.z-centre.z;
+    let along=dx*u+dz*v;
+    let travel=o.rail&&along>0?min(along,r):r;
+    return (dx-travel*u)**2+(dz-travel*v)**2<(o.r+size*1.04)**2
+   }))continue;
+   let pig=addResident(x,z,size,yaw);
+   pig.wait=range(.85,1.55);pig.bornAt=elapsed;
+   pig.pop={yaw,dist:min(r-.55,1.4),duration:range(.5,.67)};
+   pig.returning=yardDistance(pig.root.position)>yard.radius;
+   bounceOut(pig);blockers.push({x,z,r:size*1.04});break search
+  }
+ }
+ let cloud=group(scene,centre.x,centre.y+1.32,centre.z);
+ let cream=new T.MeshBasicMaterial({color:0xffebd8,transparent:true,depthWrite:false});
+ let honey=new T.MeshBasicMaterial({color:0xffdf65,transparent:true,depthWrite:false,side:T.DoubleSide});
+ let star=new T.Shape();star.moveTo(0,1);
+ for(let [x,y] of [[.18,.18],[.76,0],[.18,-.18],[0,-1],[-.18,-.18],[-.76,0],[-.18,.18]])star.lineTo(x,y);
+ const sparkle=new T.ShapeGeometry(star);
+ for(let i=0;i<24;i++){
+  let node=i<11?mesh(cloud,pigSphere,cream):mesh(cloud,sparkle,honey);
+  node.castShadow=node.receiveShadow=false
+ }
+ puff={cloud,cream,honey,sparkle,start:elapsed};
+ if(centre.distanceToSquared(player.position)<225){
+  sound(307,765,.23,false,.075);sound(529,1060,.38,false,.046);sound(690,0,.26,true,.035)
+ }
+}
+function bounceOut(pig){
+ let {yaw,dist,duration}=pig.pop,t=clamp((elapsed-pig.bornAt)/duration),arc=4*t*(1-t);
+ let gap=yaw-pig.root.rotation.y,offset=-dist*(1-t)**2/pig.root.scale.x;
+ pig.torso.position.x=sin(gap)*offset;pig.torso.position.z=cos(gap)*offset;
+ pig.torso.scale.setScalar(.34+.66*T.MathUtils.smoothstep(t,0,.75));
+ pig.lift=.74*arc;pig.shadow.opacity=1-.7*arc;
+ if(t>=1)pig.pop=null
+}
+function animatePuff(){
+ const {cloud,cream,honey,sparkle,start}=puff,t=clamp((elapsed-start)/.79);
+ if(t>=1){
+  cloud.removeFromParent();cream.dispose();honey.dispose();sparkle.dispose();puff=null;return
+ }
+ cream.opacity=.88*(1-T.MathUtils.smoothstep(t,.06,.6));
+ honey.opacity=1-T.MathUtils.smoothstep(t,.62,1);
+ cloud.children.forEach((node,i)=>{
+  let a=i*2.4,star=i>=11,r=star?1.19+1.5*t:.71+1.18*t;
+  node.position.set(sin(a)*r,.34+.9*sin(a*4)+t*(star?1.5:1.02),cos(a)*r);
+  if(star){node.quaternion.copy(camera.quaternion);node.rotateZ(.29*sin(a+7*t))}
+  node.scale.setScalar(star?.21*sin(PI*t)**.5:(.83+.17*cos(a*7))*(1-t*.81))
+ })
+}
 function walkHerd(dt){
+ let full=null;
  for(let pig of herd){
   let {root,goal,torso,head,geo}=pig,p=root.position;
   let toX=player.position.x-p.x,toZ=player.position.z-p.z,rangeToPlayer=hypot(toX,toZ);
@@ -7466,6 +7837,7 @@ function walkHerd(dt){
    if(pig.lower>=.19)takeFood(pig)
   }
   nibble(pig,dt);
+  if(pig.plump&&pig.feeds===GIANT_MEALS){full=pig;continue}
   let x=p.x+dx/(d||1)*speed*dt,z=p.z+dz/(d||1)*speed*dt;
   let blocked=false;
   function avoid(q,r){
@@ -7493,6 +7865,7 @@ function walkHerd(dt){
   let stepDistance=hypot(x-p.x,z-p.z);
   p.set(x,pigGround(x,z,root.scale.x),z);
   trackFeet(pig,root,stepDistance,root.scale.x);
+  updateSplats(pig,dt);
   if(blocked||!staying&&pig.wait<=0&&hypot(goal.x-x,goal.z-z)<.12){
    goal.copy(p);pig.wait=blocked?.35:1.2+Math.random()*3.4
   }
@@ -7502,11 +7875,12 @@ function walkHerd(dt){
   pig.phase+=dt*(pig.pace>.1?mix(5*max(1.3,pig.pace)/root.scale.x,21.5,gallop):2);
   pig.blink-=dt;if(pig.blink<-.12)pig.blink=2.4+Math.random()*3;
   root.visible=p.distanceToSquared(player.position)<34**2&&frustum.intersectsSphere(cull.set(p,2*root.scale.x));
+  if(pig.pop)bounceOut(pig);
   if(!root.visible)continue;
   let t=pig.phase,w=clamp(pig.pace/1.3),bob=sin(t),lift=cos(t);
   let sx=sin(root.rotation.y)*.52*root.scale.x,sz=cos(root.rotation.y)*.52*root.scale.x;
   let slope=(height(x+sx,z+sz)-height(x-sx,z-sz))/(1.04*root.scale.x);
-  torso.position.y=(pig.plump?.81:.732)+.009*bob+w*(.033-.039*cos(2*t))+gallop*(.04-.045*cos(2*t));
+  torso.position.y=(pig.plump?.81:.732)+(pig.lift||0)+.009*bob+w*(.033-.039*cos(2*t))+gallop*(.04-.045*cos(2*t));
   torso.rotation.set(-Math.atan(slope)+(.026+.052*gallop)*bob,0,.04*w*bob);
   if(hesitating)head.rotation.z=.14*sin(PI*pig.seekTime/HESITATE_SECONDS);
   else head.rotation.z=.185*(root.id%2?1:-1)*wonder;
@@ -7519,7 +7893,9 @@ function walkHerd(dt){
   for(let i=0;i<2;i++){
    let eye=pig.eyes[i];
    if(wonder>.02&&!eye.coil){
-    eye.coil=features[i].spiral.clone();eye.add(eye.coil)
+    eye.coil=features[i].spiral.clone();
+    // The player's spiral can be ivory when the herd first visits an empty trough.
+    eye.coil.traverse(o=>{if(o.isMesh)o.material=ink});eye.add(eye.coil)
    }
    let visible=wonder>.3;
    if(eye.coil){
@@ -7543,6 +7919,9 @@ function walkHerd(dt){
   }
   pos.needsUpdate=norm.needsUpdate=true
  }
+ if(full)splitGiant(full);
+ if(puff)animatePuff();
+ if(mealBadge)updateMeals()
 }
 // Facial features follow the same head joint as the snout, even upside down.
 const moods=['自然','开心','吃东西','伤心','难过','兴奋','生气','不猪到耶'];
@@ -7631,6 +8010,54 @@ const previewEyes=eyes.map((eye,i)=>{
  half.position.z=.013;half.scale.set(.057,.063,.033);
  half.castShadow=false;holder.visible=false;return holder
 });
+// Change only the player's material bindings, after the herd has been cloned.
+const wardrobe=(()=>{
+ const names=['粉猪','小黑猪','黑白猪','土猪','脏猪'];
+ const dots=names.map(()=> $('skinDots').appendChild(document.createElement('i')));
+ const charcoal=peach.clone(),ivory=peach.clone(),bright=ink.clone(),trim=pink.clone();
+ charcoal.color.set(0x302e39);ivory.color.set(0xfff8ec);bright.color.set(0xfff5db);trim.color.set(0x928e99);
+ for(let m of [charcoal,ivory,trim])m.onBeforeCompile=peach.onBeforeCompile;
+ function paint(index){
+  coat.setLook(index);
+  for(let i=0;i<2;i++){
+   let dark=index===1||index===2&&i===1;
+   let {brow,softEye,spiral}=features[i];
+   for(let node of [eyes[i],previewEyes[i],brow,softEye,spiral])node.traverse(o=>{
+    if(o.material===ink||o.material===bright)o.material=dark?bright:ink
+   });
+   ears[i].hinge.traverse(o=>{
+    if(o.material===pink||o.material===trim)o.material=index===2?trim:pink;
+    else if(o.isMesh)o.material=dark?charcoal:index===2?ivory:peach
+   })
+  }
+  tail.traverse(o=>{if(o.isMesh)o.material=index===1?charcoal:index===2?ivory:peach})
+ }
+ function browse(step){
+  if(!hiding||hiding.out)return;
+  let id=state.preview=(state.preview+step+names.length)%names.length;
+  if(step){paint(id);sound(620+id*44,480,.065,false,.022)}
+  $('skinName').textContent=names[id];
+  dots.forEach((dot,i)=>dot.classList.toggle('picked',i===id))
+ }
+ function enter(){
+  clearPads();keys.clear();$('moods').hidden=true;
+  state.preview=state.current;browse(0);
+  document.body.classList.add('dressing');$('closet').hidden=false
+ }
+ function leave(accept){
+  if(!hiding||hiding.out)return;
+  if(accept)state.current=state.preview;
+  else if(state.preview!==state.current)paint(state.preview=state.current);
+  $('closet').hidden=true;hiding.out=true
+ }
+ const state={current:0,preview:0,enter,leave,browse};
+ // The entering touch may end over a new button. Only accept fresh presses.
+ for(let [id,action] of [['skinPrev',()=>browse(-1)],['skinNext',()=>browse(1)],['skinApply',()=>leave(true)]]){
+  $(id).onpointerdown=e=>{if(e.button===0){e.preventDefault();action()}};
+  $(id).onclick=e=>{if(e.detail===0)action()}
+ }
+ return state
+})();
 // A camera-facing burst of tapered rays and four-point sparks, depth-tested against the pig.
 const gold=group(),raysGeo=new T.BufferGeometry(),rayCount=38;
 gold.visible=false;
@@ -7858,6 +8285,7 @@ function update(dt){
  elapsed+=dt;hint-=dt;kick=max(0,kick-dt*3);bite=max(0,bite-dt*3.6);
  // Advance free rolling once, then solve contacts against the new poses.
  for(let o of wholeMelons)if(o.slide)slideFood(o,dt);
+ crouch.update(dt);
  if(hiding){previousPosition.copy(player.position);hidePose(dt)}else move(dt);
  view(dt);emote(playPreview(dt));swayTrees(dt);
  if(!airborne&&!pulling)nudge(player.position,player.position.x-previousPosition.x,player.position.z-previousPosition.z,1,dt);
