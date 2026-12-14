@@ -206,6 +206,12 @@ body.dressing :is(#hud,#pad){display:none}
 }
 @media(max-width:360px){#skinCounter{width:80px;font-size:13px}#closet #skinApply{padding:0 10px}}
 @media(max-height:520px){#closet:not([hidden]){padding:4px;bottom:max(8px,env(safe-area-inset-bottom))}#closet button{height:44px;min-width:44px}}
+#hud.winding :is(#action,#aim,#tip){visibility:hidden}
+#strikeCue:not([hidden]){position:absolute;display:flex;align-items:center;gap:8px;left:50%;top:max(12%,calc(env(safe-area-inset-top) + 62px));transform:translateX(-50%);padding:5px 12px 6px;border-radius:22px;color:#fff6d7;background:#18382dd9;font:650 13px/1.35 system-ui;white-space:nowrap}
+#strikeCue i{display:block;width:76px;height:7px;border-radius:8px;background:#fff3ce42;overflow:hidden}
+#strikeCue b{display:block;width:100%;height:100%;transform-origin:left;background:linear-gradient(90deg,#ffe6a4,#ffad58);border-radius:inherit}
+#strikeCue.full:not([hidden]){color:#ffe5a0;box-shadow:0 0 0 1.5px #ffdf8b,0 0 15px #ffaa3873}
+.touch #pad #attack.full{box-shadow:0 0 0 2px #fff7bf,0 0 15px 3px #ffb643cc}
 </style>
 <body>
 <div id="closet" role="group" aria-label="草垛换装" hidden>
@@ -4766,7 +4772,9 @@ function poseSkin(bob){
  let tilt=puzzled?.165*T.MathUtils.smoothstep(age,0,.33)*T.MathUtils.smoothstep(moodUntil-elapsed,0,.3):0;
  face.rotation.set(0,bend,tilt);
  let tuck=hiding?.tuck||0;
- let low=crouch.amount,drop=crouch.drop,cp=cos(crouch.pitch),sp=sin(crouch.pitch);
+ const tension=windup.pose,pitch=crouch.pitch+windup.pitch;
+ let low=max(crouch.amount,tension),drop=crouch.drop+windup.drop,cp=cos(pitch),sp=sin(pitch);
+ const scrape=sin(elapsed*14),paw=cos(elapsed*14);
  let lift=cos(phase),twist=turnRate/10,reach=footArc(bob)*(1-.64*abs(twist));
  let nod=stride*.038*bob+.158*dipPull,roll=stride*.045*bob;
  let heave=stride*(.023-.031*cos(phase*2))-.049*dipPull-.065*bracePull;
@@ -4798,7 +4806,12 @@ function poseSkin(bob){
   xyz[i+2]=mix(Z,Z*cp-Y*sp,weight)+.049*knee;
   xyz[i]+=.015*knee*Math.sign(x);
   norm[i+1]=mix(ny,ny*cp+nz*sp,weight);
-  norm[i+2]=mix(nz,nz*cp-ny*sp,weight)
+  norm[i+2]=mix(nz,nz*cp-ny*sp,weight);
+  if(tension&&z<0){
+   const knead=weight*tension*(1-.6*stride),side=x<0?-1:1;
+   xyz[i+1]+=.066*knead*max(0,side*paw);
+   xyz[i+2]+=.105*knead*side*scrape
+  }
  }
  }
  skinGeo.attributes.position.needsUpdate=skinGeo.attributes.normal.needsUpdate=true
@@ -6735,10 +6748,11 @@ function dropApple(tree){
  fly(o,p,new V(p.x-tree.x,0,p.z-tree.z).normalize().multiplyScalar(.37))
 }
 const flutter=[];
-function strikeTree(){
- if(airborne)return;
- let p=player.position,dir=forward(),tree=null,best=Infinity;
- if(strikeMelon(p,dir))return;
+function strikeTree(attack){
+ if(airborne)return false;
+ const p=player.position,dir=attack?.dir??forward();
+ let tree=null,best=Infinity;
+ if(strikeMelon(p,dir))return true;
  for(let a of woodland){
   let dx=a.x-p.x,dz=a.z-p.z,along=dx*dir.x+dz*dir.z,side=abs(dx*dir.z-dz*dir.x);
   if(along>0&&along<1.56+a.r&&side<.49+a.r&&along<best&&along>=side){
@@ -6746,7 +6760,10 @@ function strikeTree(){
   }
  }
  // A melon, vine or tree already uses the entire attack.
- if(!tree){boopResident(p,dir);return}
+ if(!tree){
+  const target=attack?.rush?boopTarget(p,dir,rushTip(p,dir)):boopTarget(p,dir);
+  return boopResident(p,dir,attack,target)
+ }
  tree.shake=.85;tree.dir=dir;
  sound(146,65,.125);
  for(let i=0;i<7;i++){
@@ -6754,7 +6771,8 @@ function strikeTree(){
   let leaf=ball(scene,color(tree.tone).multiplyScalar(i%2?1.16:.89),tree.x+r*sin(a),tree.y+(3+Math.random())*tree.s,tree.z+r*cos(a),.135,.026,.072,appleLeaf);
   flutter.push({leaf,a,t:0})
  }
- if(++tree.hits>1&&tree.fruit.length)dropApple(tree)
+ if(++tree.hits>1&&tree.fruit.length)dropApple(tree);
+ return true
 }
 function swayTrees(dt){
  for(let tree of woodland){
@@ -7236,7 +7254,7 @@ function secondaryMotion(dt,bob){
   e.sway.v-=steer*.19;
   let flap=e.flap.step(-.052+.128*load+bounce+.085*stride+side*(.014*turnRate+.052*stride*bob)+.13*kick+.06*bite,dt,.39);
   e.hinge.rotation.x=-flap-.052;
-  e.hinge.rotation.x-=.475*crouch.amount;
+  e.hinge.rotation.x-=.475*crouch.amount+.26*windup.pose;
   e.hinge.rotation.z=e.sway.step(.14*lateral-turnRate*.018+side*.035*stride*bob,dt,.23)+side*.315*crouch.amount
  }
  // The loop has no independent joints or stretch, even during a sprint.
@@ -7245,6 +7263,8 @@ function secondaryMotion(dt,bob){
  let drive=.145*load+stride*(.10+.155*gait)*bob+.1*kick-.062*pull;
  tail.rotation.x=.066+tailBounce.step(drive,dt,.39);
  tail.rotation.y=.04-.17*lateral+.052*sin(elapsed*3.4+phase)-.009*turnRate;
+ tail.rotation.x=mix(tail.rotation.x,.43+.024*windup.shiver,windup.pose);
+ tail.rotation.y*=1-.88*windup.pose;
  if(!held)return;
  gripSwing.v-=steer*.38;
  gripPitch.v+=accel*.47;
@@ -7504,8 +7524,79 @@ const crouch=(()=>{
   get drop(){return .067*this.amount},get pitch(){return .074*this.amount}};
  return state
 })();
+// A single owner identified by mouse or touch ID. Measure the hold in real
+// time so low frame rates cannot lengthen a charge or swallow a short tap.
+const windup=(()=>{
+ const button=$('attack'),dash=$('dash'),hud=$('hud');
+ const cue=document.createElement('div');
+ cue.id='strikeCue';cue.hidden=true;
+ cue.innerHTML='<span>蓄力</span><i><b></b></i>';
+ hud.append(cue);
+ const text=cue.firstElementChild,fill=cue.lastElementChild.firstElementChild;
+ let source=null,start=0;
+ function free(){
+  return wheel.hidden&&!document.hidden&&!hiding&&rollTime<0&&!bed.load&&!airborne&&
+   !pulling&&!preview&&!pendingPreviews.length&&chargeStart===null&&!down
+ }
+ function cancel(){
+  if(source===null)return;
+  source=null;state.active=false;state.amount=state.shiver=0;
+  cue.hidden=true;hud.classList.remove('winding');
+  dash.setAttribute('aria-pressed',String(sprint));
+  button.classList.remove('pressed','full')
+ }
+ function begin(id){
+  if(source!==null||standUp()||!free())return;
+  crouch.cancel();
+  if(elapsed<boostUntil){
+   const speed=travelVelocity.dot(forward());
+   requestPreview(0,{heavy:true,power:1.6+.15*clamp(speed/(6.8*boostRule.factor)),charge:0,boosted:true});
+   return
+  }
+  source=id;start=performance.now()
+ }
+ function update(dt=0){
+  // Release the crouched pose into the first few frames of the lunge.
+  if(!state.active)state.pose=max(0,state.pose-10*dt);
+  if(source===null)return;
+  if(!free()){cancel();return}
+  const ms=performance.now()-start;
+  if(ms<200)return;
+  if(!state.active){
+   state.active=true;dash.setAttribute('aria-pressed','false');
+   cue.hidden=false;hud.classList.add('winding')
+  }
+  const q=state.amount=clamp((ms-200)/800);
+  state.pose=T.MathUtils.smoothstep(ms,200,360)*(.42+.58*q);
+  state.shiver=T.MathUtils.smoothstep(q,.88,1)*sin(elapsed*33);
+  const full=q===1;
+  button.classList.toggle('full',full);cue.classList.toggle('full',full);
+  const label=full?'蓄满':'蓄力';
+  if(text.textContent!==label)text.textContent=label;
+  fill.style.transform='scaleX('+q+')'
+ }
+ function release(id){
+  if(source!==id)return;
+  update();if(source!==id)return;
+  const charge=state.amount,heavy=state.active;
+  cancel();
+  requestPreview(0,{heavy,power:1+.5*charge,charge,boosted:false})
+ }
+ function inside(e){
+  const b=button.getBoundingClientRect();
+  return hypot(e.clientX-b.x-b.width/2,e.clientY-b.y-b.height/2)<=b.width/2+1
+ }
+ const state={active:false,amount:0,pose:0,shiver:0,get held(){return source!==null},
+   get drop(){return .061*this.pose+.003*this.shiver},
+   get pitch(){return .211*this.pose+.006*this.shiver},
+   begin,cancel,release,update,
+   track(e){if(source===e.pointerId&&!inside(e))cancel()}}
+ return state
+})();
+window.addEventListener('mousedown',e=>{if(e.button===2)windup.cancel()},true);
+window.addEventListener('pointercancel',e=>{if(e.pointerType==='mouse')windup.cancel()});
 function clearPads(){
- crouch.cancel();
+ windup.cancel();windup.pose=0;crouch.cancel();
  fingers.clear();stick.x=stick.y=0;sprint=false;
  $('nub').style.transform='';$('dash').setAttribute('aria-pressed','false');
  for(let b of $('pad').querySelectorAll('button'))b.classList.remove('pressed')
@@ -7524,10 +7615,11 @@ window.addEventListener('pointerdown',e=>{
  fingers.set(e.pointerId,{id,el,x:e.clientX,y:e.clientY});
  if(el.tagName==='BUTTON')el.classList.add('pressed');
  if(id==='stick')moveStick(e.clientX,e.clientY);
- if(id==='dash'&&!standUp())$('dash').setAttribute('aria-pressed',String(sprint=!sprint));
+ if(['use','toss','crouch','hop'].includes(id))windup.cancel();
+ if(id==='dash'&&!windup.active&&!standUp())$('dash').setAttribute('aria-pressed',String(sprint=!sprint));
  if(id==='hop')jump();
  if(id==='crouch')crouch.press(e.pointerId);
- if(id==='attack')requestPreview(0);
+ if(id==='attack')windup.begin(e.pointerId);
  if(id==='use'){
   if(held)down=chargeStart===null;
   else interact()
@@ -7537,6 +7629,7 @@ window.addEventListener('pointerdown',e=>{
 window.addEventListener('pointermove',e=>{
  const f=fingers.get(e.pointerId);if(!f)return;
  let x=e.clientX,y=e.clientY;
+ if(f.id==='attack')windup.track(e);
  if(f.id==='stick')moveStick(x,y);
  if(f.id==='look'){
   let other=Array.from(fingers.values()).find(t=>t!==f&&t.id==='look');
@@ -7554,6 +7647,10 @@ function endTouch(e){
  if(e.type==='pointerup'&&audio?.state!=='running')ready();
  fingers.delete(e.pointerId);f.el.classList.remove('pressed');
  if(f.id==='stick'){stick.x=stick.y=0;$('nub').style.transform=''}
+ if(f.id==='attack'){
+  if(e.type==='pointerup'){windup.track(e);windup.release(e.pointerId)}
+  else windup.cancel()
+ }
  if(f.id==='use'){down=false;cancel()}
  if(f.id==='crouch')crouch.release(e.pointerId,e.type!=='pointerup');
  if(f.id==='toss'){if(e.type==='pointerup')finishThrow();else chargeStart=null}
@@ -7603,12 +7700,12 @@ canvas.onmousedown=e=>{
  // pointer lock can start another attack.
  if(left){
   if(held){down=chargeStart===null;return}
-  requestPreview(0);
+  windup.begin('mouse');
   if(!locked)lockCamera();
  }
  if(!locked){lastCursor={x:e.clientX,y:e.clientY};drag=true}
 };
-window.addEventListener('mouseup',e=>{drag=false;if(e.button===0)down=false});
+window.addEventListener('mouseup',e=>{drag=false;if(e.button===0){windup.release('mouse');down=false}});
 let lastCursor=null;
 function orbit(e){
  if(!wheel.hidden||(!locked&&!drag))return;
@@ -7637,6 +7734,7 @@ window.addEventListener('keydown',e=>{
   }
   return
  }
+ if(!e.repeat&&['KeyC','KeyE','KeyG','KeyQ','KeyR','Space','Escape'].includes(e.code))windup.cancel();
  if(e.code==='KeyC'){if(!e.repeat)crouch.press(e.code);return}
  if(e.code==='KeyB'){e.preventDefault();if(!e.repeat)toggleMoods();return}
  if(!e.repeat&&/^Digit[0-7]$/.test(e.code)){chooseMood(+e.code.slice(-1));return}
@@ -7738,6 +7836,37 @@ function jump(){
  verticalKick(verticalSpeed);
  if(held)gripPitch.v+=2.4
 }
+// A lunge follows a bounded displacement curve. Never add its speed to runVelocity.
+// Use the resting nose for collision so the visual lean cannot extend the reach.
+const rushEnd=.22;
+function rushTip(p,dir){
+ const s=player.scale.x;
+ return new V(p.x,p.y+.575*s,p.z).addScaledVector(dir,1.078*s)
+}
+function rushStep(p,dt,shot){
+ const {attack,time}=shot,{dir,rush}=attack;
+ const ease=t=>T.MathUtils.smoothstep(t,.02,rushEnd);
+ let step=rush*(ease(time+dt)-ease(time));
+ if(step<=0)return;
+ const target=boopTarget(p,dir,rushTip(p,dir));
+ if(target)step=min(step,max(0,target.gap-.035));
+ // Sweep the chest and nose before the regular ground, bed and melon solvers.
+ const s=player.scale.x;
+ function stopAt(q,r,offset){
+  const x=q.x-p.x,z=q.z-p.z,d=x*dir.x+z*dir.z-offset,b=x*dir.z-z*dir.x;
+  if(d<=0||abs(b)>=r)return;
+  step=min(step,max(0,d-sqrt(max(0,r*r-b*b))))
+ }
+ for(const o of obstacles){
+  if(o.rockTop!==undefined&&onRock&&p.y>=o.rockTop)continue;
+  if(abs(o.x-p.x)>o.r+2||abs(o.z-p.z)>o.r+2)continue;
+  stopAt(o,o.r+(o.rockTop===undefined?.64:.3),0);
+  stopAt(o,o.r+.53*s,.55*s)
+ }
+ for(const o of wholeMelons)if(p.y<o.g.position.y+o.r)stopAt(o.g.position,o.r+.38*s,.71*s);
+ p.addScaledVector(dir,step);
+ if(step<rush*(ease(time+dt)-ease(time))-.00001)shot.blocked=true
+}
 function move(dt){
  previousPosition.copy(player.position);
  let input=k=>+keys.has('Key'+k),u=input('D')-input('A'),v=input('W')-input('S');
@@ -7745,7 +7874,12 @@ function move(dt){
  if(analog){u=stick.x;v=stick.y}
  if(u||v)standUp();
  let speed=keys.has('ShiftLeft')||keys.has('ShiftRight')||(analog&&sprint)?6.8*(elapsed<boostUntil?boostRule.factor:1):2.94;
- let moving=(u||v)&&!bed.load&&!pulling&&rollTime<0;
+ if(windup.active){
+  speed=2.94*mix(.65,.25,windup.amount);
+  runVelocity.clampLength(0,speed)
+ }
+ const rushing=preview?.attack?.rush&&preview.time+1e-7<rushEnd;
+ let moving=!rushing&&(u||v)&&!bed.load&&!pulling&&rollTime<0;
  let target=heading;
  if(moving)target=yaw+Math.atan2(u,-v);
  if(pulling)target=Math.atan2(pulling.x-player.position.x,pulling.z-player.position.z);
@@ -7766,7 +7900,10 @@ function move(dt){
  bend=mix(bend,clamp(diff*.32,-.21,.21),1-Math.exp(-18*dt));
  let p=player.position;
  let angularGap=diff-travel,pace=moving?clamp(1-abs(angularGap)/1.98)*(analog?hypot(u,v):1):0;
- advanceRun(dt,p,moving,heading+angularGap*.53,pace,speed);
+ if(rushing){
+  runVelocity.setScalar(0);
+  if(!preview.struck&&!airborne&&!bed.load)rushStep(p,dt,preview)
+ }else advanceRun(dt,p,moving,heading+angularGap*.53,pace,speed);
  let intendedX=p.x,intendedZ=p.z;
  if(pulling){
  let dist=hypot(pulling.x-p.x,pulling.z-p.z);
@@ -7840,7 +7977,8 @@ function move(dt){
  body.position.y=.732+.62*squash+.009*s+stride*(.023-.031*cos(phase*2))-.049*dipPull-.065*bracePull+.038*kick;
  body.rotation.x=-Math.atan(slope)*(1-airPose)-airPose*clamp(verticalSpeed*.03,-.15,.15)+.022*s+.038*stride*bob+.158*dipPull+.08*throwPower()-.103*kick+.079*bite;
  body.rotation.z=.045*bob*stride-.012*turnRate+.024*pull*sin(elapsed*46);
- body.position.y-=crouch.drop;body.rotation.x+=crouch.pitch;
+ body.position.y-=crouch.drop+windup.drop;body.rotation.x+=crouch.pitch+windup.pitch;
+ body.position.z-=.091*windup.pose+.004*windup.shiver;
  body.scale.set(1+.04*bite-.46*squash,1+.009*s-.044*pull+squash,1-.065*bracePull-.32*squash);
  if(!airborne&&!onRock)coat.update(dt,p);
  if(rollTime<0)poseSkin(bob);else stride=0;
@@ -8342,8 +8480,8 @@ function animatePuff(){
  })
 }
 // Measure at the resting snout, before the attack clip adds its cosmetic lunge.
-function boopTarget(p,dir){
- const tip=muzzle.localToWorld(new V(0,0,.078)),cone=cos(25*PI/180);
+function boopTarget(p,dir,tipOverride){
+ const tip=tipOverride??muzzle.localToWorld(new V(0,0,.078)),cone=cos(25*PI/180);
  let target,gap=1,nearest=Infinity;
  for(const pig of herd){
   const q=pig.root.position,s=pig.root.scale.x,dx=q.x-p.x,dz=q.z-p.z,d=hypot(dx,dz);
@@ -8368,13 +8506,16 @@ function boopTarget(p,dir){
  }
  return target?{target,gap,nearest}:null
 }
-function boopResident(p,dir){
- const contactInfo=boopTarget(p,dir);
- if(!contactInfo)return;
- const {target,gap,nearest}=contactInfo;
- const root=target.root,s=root.scale.x,contact=gap<=.12;
- let retreat=contact&&!target.plump?(s<.75?1:.5)*s:0;
- const x=root.position.x,z=root.position.z,u=(x-p.x)/nearest,v=(z-p.z)/nearest;
+function boopResident(p,dir,attack={},contactInfo=boopTarget(p,dir)){
+ if(!contactInfo)return false;
+ const {target,gap}=contactInfo,root=target.root,s=root.scale.x,contact=gap<=.12;
+ const power=clamp(attack.power??1,1,1.75),heavy=!!attack.heavy;
+ const extra=heavy?max(.2,(power-1)/.75):0;
+ const small=s<.75,rock=!!target.plump;
+ let retreat=contact&&!rock?(small?1:.5)*s*(1+extra*(small?.9:.7)):0;
+ // Keep the world impulse along the actual strike. Project it into the pig's yaw frame once.
+ const x=root.position.x,z=root.position.z,len=hypot(dir.x,dir.z)||1,u=dir.x/len,v=dir.z/len;
+ const c=cos(root.rotation.y),a=sin(root.rotation.y);
  // Sweep before displacing. Never force a pig through a post or into a neighbour.
  function limit(point,r){
   const a=point.x-x,b=point.z-z,along=a*u+b*v,cross=a*v-b*u;
@@ -8392,23 +8533,47 @@ function boopResident(p,dir){
   });
   target.flinch={layer,lids}
  }
- target.boop={start:elapsed,dx:u*retreat,dz:v*retreat,rock:contact&&target.plump}
+ target.boop={start:elapsed,dx:u*retreat,dz:v*retreat,rock,contact,power,heavy,extra,small,
+  side:u*c-v*a,along:u*a+v*c};
+ return contact
 }
 function residentReaction(pig,dt){
  const hit=pig.boop;if(!hit)return null;
  const t=elapsed-hit.start,{layer,lids}=pig.flinch,clip=previewClips[1];
  if(t>=clip.seconds){
-  layer.scale.setScalar(1);layer.position.z=0;layer.rotation.set(0,0,0);
+  layer.scale.setScalar(1);layer.position.set(0,0,0);layer.rotation.set(0,0,0);
   for(let lid of lids)lid.visible=false;
   pig.boop=null;return null
  }
- const pose=clip.pose(t),f=hit.rock?.26:1;
- layer.scale.set(1+.42*f*pose.squash,1-f*pose.squash,1+f*pose.stretch);
- layer.position.z=f*pose.z;
- layer.rotation.set(f*pose.pitch,0,hit.rock?.078*sin(18*t)*pulse(t,0,.07,.22,.75):pose.bank);
- const advance=a=>T.MathUtils.smoothstep(a,0,.32);
+ const pose=clip.pose(t),{side,along,contact,rock,small}=hit;
+ // A near miss gets just the hurt pose, with planted feet and no horizontal travel.
+ let f=rock?.26:1,pitch=f*pose.pitch,bank=f*pose.bank,leanX=0,leanZ=f*pose.z;
+ let tuck=f*pose.squash,stretch=f*pose.stretch,hop=0,brace=f*pose.brace;
+ if(contact){
+  const extra=hit.extra,weight=rock?.46:small?1.25:1;
+  const push=pulse(t,0,.115,.145,.39),settle=pulse(t,.24,.36,.36,.63);
+  const tilt=weight*((.119+.178*extra)*push-(.044+.046*extra)*settle);
+  const sway=weight*(.104+.052*extra)*pose.brace;
+  // Pitch tips the chest along +Z, bank moves it toward -X. Damp the recoil at the feet.
+  pitch=along*tilt;bank=-side*tilt+pose.bank*f;
+  leanX=side*sway;leanZ=along*sway;
+  brace=weight*pose.brace;
+  if(rock){
+   tuck*=1.55+.67*extra;stretch*=1.21+.37*extra
+  }else if(extra){
+   const flight=clamp((t-.062)/(small?.31:.254));
+   hop=4*flight*(1-flight)*extra*(small?.31:.145);
+   tuck+=extra*(.104*pulse(t,0,.052,.052,.112)+.079*settle)-hop*.47;
+   stretch+=hop*.23
+  }
+ }
+ layer.scale.set(1+.42*tuck,1-tuck,1+stretch);
+ layer.position.set(leanX,hop,leanZ);
+ layer.rotation.set(pitch,0,bank);
+ const advance=a=>T.MathUtils.smoothstep(a,0,.32+.062*hit.extra);
  const step=advance(t)-advance(t-dt);
- return {pose,dx:step*hit.dx,dz:step*hit.dz}
+ return {pose,dx:step*hit.dx,dz:step*hit.dz,hop,pitch,bank,
+  braceX:contact?-side*brace:0,braceZ:contact?-along*brace:brace}
 }
 function walkHerd(dt){
  let full=null;
@@ -8506,13 +8671,13 @@ function walkHerd(dt){
   nudge(p,x-p.x,z-p.z,root.scale.x,dt,seeking);
   let stepDistance=hypot(x-p.x,z-p.z);
   p.set(x,pigGround(x,z,root.scale.x),z);
-  trackFeet(pig,root,stepDistance,root.scale.x);
+  if(!reaction?.hop)trackFeet(pig,root,stepDistance,root.scale.x);
   updateSplats(pig,dt);
   if(blocked||!staying&&pig.wait<=0&&hypot(goal.x-x,goal.z-z)<.12){
    goal.copy(p);pig.wait=blocked?.35:1.2+Math.random()*3.4
   }
-  mudSteps(pig,root,speed,dt,root.scale.x);
-  pig.pace=mix(pig.pace,max(speed,min(.92,abs(turn)*.31/max(.001,dt))),1-Math.exp(-10*dt));
+  if(!reaction?.hop)mudSteps(pig,root,speed,dt,root.scale.x);
+  pig.pace=mix(pig.pace,max(reaction?0:speed,min(.92,abs(turn)*.31/max(.001,dt))),1-Math.exp(-10*dt));
   let gallop=T.MathUtils.smoothstep(pig.pace,3.1,6.5);
   pig.phase+=dt*(pig.pace>.1?mix(5*max(1.3,pig.pace)/root.scale.x,21.5,gallop):2);
   pig.blink-=dt;if(pig.blink<-.12)pig.blink=2.4+Math.random()*3;
@@ -8567,9 +8732,9 @@ function walkHerd(dt){
    pos.array[k+1]=pigRest[k+1]+leg*(w*((.127+.041*gallop)*max(0,lift*dir)-.033+.039*cos(2*t)-.04*bob*x0)+z0*pig.tilt);
    pos.array[k+2]=z0*c-x0*s+leg*footSwing*dir;
    if(reaction&&leg){
-    const f=pig.boop.rock?.26:1;
-    pos.array[k+1]+=f*leg*reaction.pose.pitch*z0;
-    pos.array[k+2]+=f*leg*reaction.pose.brace*(z0>0?.235:.203)
+    pos.array[k]+=leg*reaction.braceX*.153;
+    pos.array[k+1]+=leg*(reaction.pitch*z0-reaction.bank*x0);
+    pos.array[k+2]+=leg*reaction.braceZ*(z0>0?.196:.171)
    }
    norm.array[k]=base[k]*c+base[k+2]*s;
    norm.array[k+2]=base[k+2]*c-base[k]*s
@@ -8646,7 +8811,13 @@ function wheelKeys(e){
   order[(i+order.length+step)%order.length].focus({preventScroll:true})
  }else if((code==='Enter'||code==='Space')&&i>=0)order[i].click()
 }
-smile.onclick=toggleMoods;
+// Browsers may omit the click on a second finger while the first holds attack.
+smile.addEventListener('pointerdown',e=>{
+ if(e.pointerType==='touch'&&!e.isPrimary){
+  e.preventDefault();toggleMoods()
+ }
+});
+smile.onclick=e=>{if(e.pointerType!=='touch'||e.isPrimary!==false||wheel.hidden)toggleMoods()};
 $('wheelClose').onclick=()=>closeWheel();
 wheel.onclick=e=>{if(e.target===wheel||e.target===ring)closeWheel()};
 function chooseMood(index){
@@ -10608,10 +10779,14 @@ function boostStatus(){
 const pendingPreviews=[];
 let preview=null;
 previewButtons.forEach((button,index)=>button.onclick=e=>{
- if(index===0&&touch&&e.detail>0&&e.pointerType!=='mouse')return;
- wheelAction(button,()=>requestPreview(index))
+ // Pointer events already handled the press/release. Preserve keyboard activation.
+ if(index===0){
+  if(e.detail===0&&!e.pointerType&&!windup.held){windup.begin('keyboard');windup.release('keyboard')}
+  return
+ }
+ windup.cancel();wheelAction(button,()=>requestPreview(index))
 });
-function requestPreview(index){
+function requestPreview(index,attack=null){
  const button=previewButtons[index];
  if(hiding||standUp()){button.blur();return}
  // Ignore extra attacks, including taps before the next animation frame.
@@ -10622,7 +10797,15 @@ function requestPreview(index){
   if(!boostReady()||preview||pendingPreviews.length){button.blur();return}
   meals.length=0;boostUntil=elapsed+boostRule.duration;boostStatus()
  }
- pendingPreviews.push(index);
+ if(index===0){
+  attack=attack??{power:1,heavy:false,boosted:false,charge:0};
+  if(attack.heavy&&!attack.boosted){
+   // The charge locks in at release, independently of camera yaw.
+   attack.dir=forward();
+   attack.rush=player.scale.x*mix(.22,1,attack.charge)
+  }
+ }
+ pendingPreviews.push({index,attack});
  button.blur()
 }
 // Stop the preview's forward lean at the melon skin. Damage is still applied
@@ -10652,21 +10835,31 @@ function playPreview(dt){
  gold.visible=false;
  for(let eye of previewEyes)eye.visible=false;
  if(rollTime>=0)return null;
- if(!preview&&pendingPreviews.length){
-  const index=pendingPreviews.shift();
-  preview={index,time:0};
-  previewButtons[index].classList.add('playing')
- }
  if(!preview)return null;
  const clip=previewClips[preview.index],t=preview.time+=dt;
- if(preview.index===0&&!preview.struck&&t>=.16){
-  preview.struck=true;strikeTree()
+ const attack=preview.attack;
+ if(attack&&!preview.struck&&(preview.blocked||t+1e-7>=(attack.rush?rushEnd:.16))){
+  preview.struck=true;preview.impactAt=t;
+  preview.hit=strikeTree(attack)
  }
  if(t>=clip.seconds){
   previewButtons[preview.index].classList.remove('playing');
   preview=null;return null
  }
- const {y=0,z=0,pitch=0,bank=0,squash=0,stretch=0,fold=0,reach=0,brace=0,flap=0,tail:sway=0,eyes:lid=0,rays=0}=clip.pose(t);
+ const pose=clip.pose(t);
+ if(attack?.heavy){
+  // Hits recoil in the rig. A missed lunge plants the forefeet and brakes.
+  const age=t-(preview.impactAt??Infinity);
+  const kick=preview.hit?pulse(age,0,.09,.105,.32):0;
+  const skid=!preview.hit&&attack.rush?pulse(age,0,.074,.13,.34):0;
+  if(attack.rush){
+   pose.z*=.13;pose.stretch*=.42;pose.y*=.64;
+   pose.reach+=.22*skid;pose.pitch+=.095*skid;pose.squash+=.088*skid
+  }
+  pose.z-=.108*kick;pose.pitch-=.063*kick;
+  pose.squash+=.093*kick;pose.flap-=.15*(kick+skid)
+ }
+ const {y=0,z=0,pitch=0,bank=0,squash=0,stretch=0,fold=0,reach=0,brace=0,flap=0,tail:sway=0,eyes:lid=0,rays=0}=pose;
  previewLayer.rotation.set(pitch,0,bank);
  let reachScale=preview.index===0&&z>0?melonLungeScale(z,stretch,y-fold*.76,pitch,squash):1;
  previewLayer.scale.set(1+.42*squash,1-squash,1+stretch*reachScale);
@@ -10727,10 +10920,14 @@ function emote(expression){
  }
 }
 function update(dt){
+ if(!preview&&pendingPreviews.length&&rollTime<0){
+  preview={...pendingPreviews.shift(),time:0};
+  previewButtons[preview.index].classList.add('playing')
+ }
  elapsed+=dt;hint-=dt;kick=max(0,kick-dt*3);bite=max(0,bite-dt*3.6);
  // Advance free rolling once, then solve contacts against the new poses.
  for(let o of wholeMelons)if(o.slide)slideFood(o,dt);
- crouch.update(dt);
+ windup.update(dt);crouch.update(dt);
  if(hiding){previousPosition.copy(player.position);hidePose(dt)}else move(dt);
  view(dt);emote(playPreview(dt));wardrobe.update(dt);swayTrees(dt);
  if(!airborne&&!pulling)nudge(player.position,player.position.x-previousPosition.x,player.position.z-previousPosition.z,1,dt);
