@@ -9085,11 +9085,44 @@ function spookyFabric(){
 }
 function chefFabric(){
  return `
+
+  float syrup=0.,bead=0.,seedMask=0.;
   if(look==40.){
-   float toast=p.y-.19*p.z+.028*sin(7.*p.z+5.*p.x);
-   vec3 gold=mix(vec3(.95,.242,.044),vec3(1.,.431,.084),smoothstep(-.46,.18,toast));
-   base=mix(gold,vec3(.81,.185,.017),smoothstep(.10,.72,toast));
-   base=mix(base,vec3(.59,.11,.019),.36*(1.-smoothstep(-.73,-.53,p.y)));
+   float side=p.z+.046*p.x;
+   float warmth=smoothstep(-.55,.19,p.y+.055*cos(side*5.7));
+   base=mix(vec3(.79,.174,.042),vec3(.486,.074,.021),warmth);
+   base=mix(base,vec3(.72,.136,.039),.56*smoothstep(.47,.88,p.z));
+   base=mix(vec3(.45,.061,.012),base,smoothstep(-.74,-.56,p.y));
+   float edge=p.y-.227+.031*sin(14.*side)+.024*sin(6.4*p.x+5.*side)
+              -.94*max(p.z-.32,0.)-.93*max(-p.z-.57,0.);
+   // A sauce meniscus with long and short round-ended pendant drops.
+   vec4 offset=side-vec4(-.617,-.31,.035,.32);
+   vec4 tips=vec4(.112,-.064,.075,.043)+p.x*vec4(.06,-.03,.061,-.07);
+   vec4 fall=min(p.y-tips,0.);
+   vec4 d=vec4(.051,.065,.051,.048)-sqrt(offset*offset+fall*fall);
+   float drop=max(max(d.x,d.y),max(d.z,d.w));
+   float field=max(edge,drop)+.030*pow(max(0.,1.-abs(edge-drop)/.12),2.);
+   float blur=clamp(.78*fwidth(field),.003,.023);
+   syrup=smoothstep(-blur,blur,field);
+   vec3 sauce=mix(vec3(.234,.031,.011),vec3(.381,.056,.013),smoothstep(.04,.49,p.y));
+   sauce+=vec3(.051,.012,.002)*cos(12.*side+7.*p.y)*cos(8.*p.x+3.*p.y);
+   float lip=smoothstep(.0,.014,field)*(1.-smoothstep(.014,.036,field));
+   bead=lip*(.47+.44*sin(side*34.+p.x*11.));
+   base=mix(base,sauce+vec3(.094,.018,.002)*lip,syrup);
+   // Staggered toasted sesame on the glaze, locked to rest coordinates.
+   vec2 uv=vec2(p.x*5.,p.z*5.8)+.12;
+   uv.y+=.5*mod(floor(uv.x),2.);
+   vec2 cell=floor(uv);
+   float hash=fract(sin(dot(cell,vec2(11.71,74.3)))*4357.51);
+   vec2 q=fract(uv)-.5-.42*(fract(hash*vec2(3.67,5.8))-.5);
+   float a=hash*17.;
+   q=mat2(cos(a),sin(a),-sin(a),cos(a))*q;
+   float kernel=length(q*vec2(6.5,15.5));
+   float aa=clamp(fwidth(kernel)*.52,.08,.64);
+   float onTop=smoothstep(.03,.066,field)*smoothstep(.302,.356,p.y)*step(.438,hash);
+   seedMask=(1.-smoothstep(1.-aa,1.+aa,kernel))*onTop;
+   base*=1.-.23*onTop*(1.-smoothstep(1.,1.73,kernel));
+   base=mix(base,mix(vec3(.97,.64,.25),vec3(1.,.86,.48),smoothstep(-.047,.032,q.y)),seedMask);
   }
   if(look==41.){
    float top=p.y+.064-.21*p.z+.86*max(p.z-.274,0.);
@@ -9105,14 +9138,17 @@ function chefFabric(){
 }
 function chefGlaze(){
  return `
+
   if(look==40.){
-   vec3 viewRay=normalize(vViewPosition);
-   vec3 skyRay=reflect(-viewRay,normal);
-   float warm=clamp(.06+length(outgoingLight)*1.36,.10,1.);
-   float stripe=pow(max(0.,dot(skyRay,vec3(-.469,.624,.625))),53.);
-   float fill=pow(max(0.,dot(skyRay,vec3(.751,.562,.345))),22.);
-   float rim=pow(clamp(1.-dot(normal,viewRay),0.,1.),3.);
-   outgoingLight+=clean*warm*vec3(1.,.722,.29)*(.49*stripe+.18*fill+.143*rim);
+   vec3 v=normalize(vViewPosition),r=reflect(-v,normal);
+   float warm=clamp(.07+length(outgoingLight)*1.85,.1,1.);
+   float key=max(0.,dot(r,vec3(-.46,.637,.616)));
+   float box=pow(key,52.);
+   float bounce=pow(max(0.,dot(r,vec3(.685,.696,.213))),32.);
+   float gleam=pow(max(0.,dot(r,vec3(.026,.856,-.516))),23.);
+   float light=.75*box+.4*bounce+.16*gleam;
+   float wet=1.-seedMask;
+   outgoingLight+=clean*warm*vec3(1.,.68,.26)*wet*(.33*bead+light*mix(.175,1.,syrup)+.12*syrup*pow(key,6.));
   }
  `
 }
@@ -10025,7 +10061,7 @@ function dressBowl(id,head,back){
 }
 function dressStack(id,head,back){
  // A passenger, never a member of the herd. Start with the clean, pre-wardrobe rig.
- const rider=residentRig.getObjectByName('torso').clone(),size=.68;
+ const rider=residentRig.getObjectByName('torso').clone(),size=.54;
  const part=name=>rider.getObjectByName(name),coat=part('skin');
  const dots=[part('eye0'),part('eye1')],flaps=[part('ear0'),part('ear1')];
  const curl=part('curl'),sniff=part('muzzle');
@@ -10044,9 +10080,9 @@ function dressStack(id,head,back){
   const ease=T.MathUtils.smoothstep;
   let off=actor.rollTime<0?0:ease(actor.rollTime,.1,.81)*(1-ease(actor.rise,.21,.96));
   let swing=off*PI*.5,hump=sin(PI*off),beat=actor.stride*sin(actor.phase-.44);
-  let tuck=(actor.hiding?.tuck||0),rest=.942+.007*cos(3.27*t)+.013*beat-.031*tuck;
+  let tuck=(actor.hiding?.tuck||0),rest=.479+size*.73+.005*cos(3.27*t)+.009*beat-.024*tuck;
   let lift=rest*cos(swing)+.125*hump;
-  let dx=(-1.73-body.position.x)*sin(swing)+.021*beat,dz=.083+.032*beat+.128*tuck-body.position.z*off;
+  let dx=(-1.625-body.position.x)*sin(swing)+.017*beat,dz=.082+.024*beat+.095*tuck-body.position.z*off;
   if(off){
    let x=body.position.x+dx,z=body.position.z+dz;
    let ground=pigGround(player.position.x+cos(player.rotation.y)*x+sin(player.rotation.y)*z,
@@ -10057,7 +10093,7 @@ function dressStack(id,head,back){
   pivot.quaternion.identity().slerp(counter,off?ease(actor.rollTime,.15,.44)*(1-ease(actor.rise,.52,.96)):0);
   seat.scale.set(1+off*(1/body.scale.x-1),1+off*(1/body.scale.y-1),1+off*(1/body.scale.z-1));
   rider.position.set(dx,lift,dz);
-  rider.rotation.set(.051+.022*sin(3.27*t)+.043*beat-.32*body.rotation.x-.19*hump,
+  rider.rotation.set(.051+.022*sin(3.27*t)+.035*beat-.26*body.rotation.x-.19*hump,
    .049*sin(1.81*t)+.41*face.rotation.y+.52*off,
    .035*sin(2.18*t)-.045*beat+.14*hump,'YXZ');
   let blink=clamp(abs((t+.37)%3.27-1.63)*13,.055,1);
@@ -10156,7 +10192,7 @@ function dressChef(id,head,back){
   {name:'大象'},{name:'理工猪'},
   {name:'抽象猪',fur:0xffcdb5,rim:0xf795a6,snout:0xf98f9c},{name:'像素猪'},
   {name:'山猪',fur:0x936e5c,rim:0xf38a91,snout:0xff7396},{name:'小猪'},{name:'盛碗猪'},
-  {name:'猪叠猪'},{name:'烤猪',fur:0xff9c42,rim:0xdd5450,snout:0xf46745,gloss:.285},{name:'猪厨'}
+  {name:'猪叠猪'},{name:'烤猪',fur:0xb24f2e,rim:0x9f3a27,snout:0xf8827c,gloss:.47},{name:'猪厨'}
  ];
  const pages=[['经典',0],['头饰',5],['奇幻',10],['光泽',17],['科技',22],['扮演',28],['趣味',32],['百变',34],['搭档',39]];
  const bright=ink.clone();bright.color.set(0xfff5db);
@@ -10555,5 +10591,5 @@ requestAnimationFrame(frame);
 <script src="peerjs.min.js"></script>
 <script src="qrcode.js"></script>
 <script src="network.js"></script>
-<script src="game.js?v=3"></script>
+<script src="game.js?v=4"></script>
 </body></html>

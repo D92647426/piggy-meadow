@@ -183,7 +183,7 @@ function showPeer(a,dt){
  poseExpression(p[20],a,{rollTime:p[18],moodStart:0});
  a.wardrobe.update(dt,state,a.busy);
  if(dist<30**2){
-  projected.set(0,id===39&&!roll?1.77:.99,0);body.localToWorld(projected);projected.project(camera);
+  projected.set(0,id===39&&!roll?1.54:.99,0);body.localToWorld(projected);projected.project(camera);
   if(projected.z<1&&projected.z>0&&abs(projected.x)<.91&&abs(projected.y)<.91){
    a.label.hidden=false;
    a.label.style.left=((1+projected.x)*50)+'%';a.label.style.top=((1-projected.y)*50)+'%'
