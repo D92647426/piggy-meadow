@@ -9517,6 +9517,106 @@ function dressSpooky(id,head,back){
   charm.rotation.z=.08+.048*sin(t*2.7)+.16*stride*cos(phase)
  }
 }
+function dressLab(id,head,back){
+ const low=new T.SphereGeometry(1,16,10);
+ const oval=(p,m,x,y,z,w,h=w,d=w)=>ball(p,m,x,y,z,w,h,d,low);
+ function curve(p,m,points,r,n=20){
+  const path=new T.CatmullRomCurve3(points.map(v=>new V(...v)));
+  return mesh(p,new T.TubeGeometry(path,n,r,9,false),m)
+ }
+ if(id===32){
+  // Two scallions instead of tusks. Each stalk pivots at the snout.
+  const shoots=[],mat=new T.MeshStandardMaterial({vertexColors:true,roughness:.68});
+  function stalk(g,path,r,start,end){
+   let obj=curve(g,mat,path,r,18),a=obj.geometry.attributes.position,rgb=[];
+   let c=color(start),tip=color(end);
+   for(let i=0;i<a.count;i++){
+    let u=floor(i/10)/18;
+    rgb.push(...c.clone().lerp(tip,T.MathUtils.smoothstep(u,.15,.98)).toArray())
+   }
+   obj.geometry.setAttribute('color',new T.Float32BufferAttribute(rgb,3));
+   oval(g,end,...path.at(-1),r,r,.009);
+   return obj
+  }
+  for(let s of [-1,1]){
+   const shoot=group(head,s*.064,-.157,faceZ(0,-.159)+.054);
+   shoot.scale.x=s;shoots.push(shoot);
+   stalk(shoot,[[0,0,0],[.006,-.018,.109],[.02,-.036,.192],[.04,-.048,.288]],.032,0xfff8dc,0xc4df6e);
+   for(let j=-1;j<=1;j++){
+    const shade=[0x4b9a49,0x7fbf40,0x388749][j+1];
+    stalk(shoot,[[.033+.008*j,-.044,.249],[.055+.016*j,-.053,.347],
+     [.065+.023*j,-.056+.021*j,.434],[.091+.04*j,-.036+.042*j,.534-.035*abs(j)]],
+     .021,0xc6e46a,shade)
+   }
+  }
+  let tuck=0;
+  return (t,dt,busy)=>{
+   tuck=mix(tuck,busy||rollTime>=0||hiding?.tuck?1:0,1-Math.exp(-23*dt));
+   for(let i=0;i<shoots.length;i++){
+    const p=shoots[i],s=i?1:-1;
+    p.position.y=muzzle.position.y;
+    p.rotation.order='YXZ';
+    p.rotation.y=s*(.054+.67*tuck+.012*cos(4*t));
+    p.rotation.x=.137+.049*sin(3.8*t+i*.45)-.56*tuck;
+    p.scale.z=1-.68*tuck
+   }
+  }
+ }
+ const enamel=(color,emissiveIntensity=0)=>new T.MeshStandardMaterial({color,roughness:.34,emissive:color,emissiveIntensity});
+ const rubber=enamel(0x254360),edge=enamel(0x3896aa),lit=enamel(0x99ffff,.36),amber=enamel(0xffab42,.22);
+ const glass=new T.MeshStandardMaterial({color:0x7cddfa,roughness:.2,transparent:true,opacity:.25,depthWrite:false});
+ const glint=new T.MeshBasicMaterial({color:0xf1ffff,transparent:true,opacity:.76,depthWrite:false});
+ function panel(path,rx,ry){
+  const x=rx-.068;
+  path.moveTo(-x,ry);path.lineTo(x,ry);
+  path.quadraticCurveTo(rx,ry,rx,.035);
+  path.quadraticCurveTo(rx-.005,-ry,x-.023,-ry);
+  path.lineTo(-x+.019,-ry);
+  path.quadraticCurveTo(-rx+.006,-ry,-rx,.035);
+  path.quadraticCurveTo(-rx,ry,-x,ry);path.closePath();
+  return path
+ }
+ const frame=panel(new T.Shape(),.193,.121);
+ frame.holes.push(panel(new T.Path(),.169,.098));
+ const gasket=new T.ExtrudeGeometry(frame,{depth:.055,bevelSize:.004,bevelThickness:.004,bevelSegments:2,curveSegments:9});
+ const rim=new T.ExtrudeGeometry(frame,{depth:.009,bevelSize:.004,bevelThickness:.003,bevelSegments:2,curveSegments:9});
+ const shield=new T.ShapeGeometry(panel(new T.Shape(),.177,.108),9);
+ const orbits=[];
+ for(let s of [-1,1]){
+  const lens=group(head,s*.208,.035,.983);
+  lens.rotation.y=s*.344;
+  mesh(lens,gasket,rubber,0,0,-.035);
+  mesh(lens,rim,edge,0,0,.02);
+  const pane=mesh(lens,shield,glass,0,0,.025);pane.castShadow=pane.receiveShadow=false;
+  for(let k=0;k<2;k++){
+   const line=oval(lens,glint,-.096+.035*k,.035+.016*k,.03,k?.005:.009,k?.024:.045,.002);
+   line.rotation.z=-.61;line.castShadow=line.receiveShadow=false;line.renderOrder=4
+  }
+  for(let i=0;i<3;i++)oval(lens,lit,s*(.065+.025*i),-.073,.032,.004,.006+.003*i,.002);
+  curve(head,rubber,[[s*.367,.042,.927],[s*.428,.073,.829],[s*.493,.079,.725],[s*.552,.037,.441],[s*.573,.025,.19]],.033);
+  curve(head,edge,[[s*.38,.04,.956],[s*.446,.071,.84],[s*.517,.083,.72],[s*.576,.044,.446],[s*.602,.024,.18]],.012);
+  oval(lens,amber,.188*s,.03,.009,.017,.03,.026);
+  // Small orbital badge on a cushioned temple hinge.
+  const badge=group(head,s*.529,.052,.553);
+  badge.rotation.y=s*1.37;
+  oval(badge,rubber,0,0,0,.126,.126,.058);
+  mesh(badge,new T.TorusGeometry(.105,.008,6,32),edge,0,0,.035);
+  for(let j=0;j<3;j++){
+   const track=group(badge,0,0,.059);
+   track.rotation.z=j*PI/3+.48;
+   const ring=mesh(track,new T.TorusGeometry(.084,.0055,6,32),lit);
+   ring.scale.y=.406;
+   if(j===0)orbits.push(oval(track,amber,0,0,.008,.011))
+  }
+  oval(badge,amber,0,0,.06,.021)
+ }
+ curve(head,rubber,[[-.055,.071,1.042],[0,.098,1.076],[.055,.071,1.042]],.021);
+ curve(head,edge,[[-.039,.071,1.06],[0,.095,1.091],[.039,.071,1.06]],.011);
+ return t=>{
+  for(const e of orbits)e.position.set(.084*cos(t*3.16),.034*sin(t*3.16),.008);
+  glint.opacity=.59+.19*cos(3*t);lit.emissiveIntensity=.31+.13*sin(4*t)
+ }
+}
 // Only the active outfit is attached to the player. Reuse meshes between visits.
 const wardrobe=(()=>{
  const looks=[
@@ -9536,9 +9636,10 @@ const wardrobe=(()=>{
   {name:'赛博朋克猪',fur:0x241b52,rim:0xff3491,snout:0xfa367b,gloss:.31,metal:.14},
   {name:'爆破小猪'},{name:'电锯猪'},
   {name:'诸葛猪'},{name:'护士猪'},
-  {name:'木乃伊猪',fur:0xffb99d,rim:0xdc7181,snout:0xff8390},{name:'僵尸猪',fur:0xade1cf,rim:0x53789b,snout:0xf08da1}
+  {name:'木乃伊猪',fur:0xffb99d,rim:0xdc7181,snout:0xff8390},{name:'僵尸猪',fur:0xade1cf,rim:0x53789b,snout:0xf08da1},
+  {name:'大象'},{name:'理工猪'}
  ];
- const pages=[['经典',0],['头饰',5],['奇幻',10],['光泽',17],['科技',22],['扮演',28]];
+ const pages=[['经典',0],['头饰',5],['奇幻',10],['光泽',17],['科技',22],['扮演',28],['趣味',32]];
  const bright=ink.clone();bright.color.set(0xfff5db);
  const stalks=ears.map(({hinge})=>{
   const parts=[];hinge.traverse(o=>{if(o.isMesh)parts.push([o,o.material===pink])});return parts
@@ -9560,6 +9661,7 @@ const wardrobe=(()=>{
   if(id===21)tick=awaken(head,back);
   if(id>=22&&id<=27)tick=(id>=24&&id<=26?dressTech:dressMusic)(id,head,back);
   if(id>=28&&id<=31)tick=(id<=29?dressHats:dressSpooky)(id,head,back);
+  if(id===32||id===33)tick=dressLab(id,head,back);
   return {head,back,tick,fur:part(spec.fur,peach),rim:part(spec.rim,pink),snout:part(spec.snout,nose)}
  }
  function paint(id){
