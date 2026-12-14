@@ -5451,6 +5451,10 @@ function ringDinner(){
 function dinnerLane(pig){
  let p=pig.root.position,s=pig.root.scale.x,v=pig.visit,target=v.spot;
  let blocks=obstacles.filter(o=>o.x>-10&&o.x<10&&o.z>-12&&o.z<8).map(o=>[o.x,o.z,o.r+.76*s]);
+ for(let o of wholeMelons){
+  let q=o.g.position;
+  if(o.vine&&abs(q.x)<11&&abs(q.z+2)<11)blocks.push([q.x,q.z,o.r+.91*s])
+ }
  for(let q of herd)if(q!==pig)blocks.push([q.root.position.x,q.root.position.z,.8*(q.root.scale.x+s)]);
  blocks.push([player.position.x,player.position.z,.86*(s+1)]);
  const step=.38,queue=[{x:p.x,z:p.z}],seen=new Set();
@@ -5975,9 +5979,7 @@ function constrainMelon(o,p,x,z){
  along=clamp(along,-.12,1.05);
  p.x=home.x+dir.x*along+dir.z*lateral;p.z=home.z+dir.z*along-dir.x*lateral;
  vine.tension=clamp(along/.95);
- if(along>=1&&o.pushing)sever(o);
- else {o.slide.multiplyScalar(.12);shapeVine(o)}
- o.pushing=false
+ if(along>=1&&(p.x-x)*dir.x+(p.z-z)*dir.z>1e-6)sever(o)
 }
 function crackMelon(o){
  let p=o.g.position;
@@ -6096,27 +6098,100 @@ function swayTrees(dt){
   if(p.y<=height(p.x,p.z)+.05){scene.remove(f.leaf);f.leaf.material.dispose();flutter.splice(i,1)}
  }
 }
-// Horizontal contact only. A loose snack slides, a melon rolls without kicking up.
+// Whole fruit needs actual separation, even if the pig only turns or a melon
+// rolls into a standing pig. Project the rounded body onto the fruit's height.
+const herdStep=new V();
+function melonPads(pad,pig){
+ let plump=pig?.plump,offset=pig?0:body.position.z;
+ let look=pig?pig.head.rotation.y:bend,c=cos(look),u=sin(look);
+ let step=pig?clamp(pig.pace/1.3):stride,nose=plump?.865:.95;
+ let stance=.281+(pig?0:.0055*abs(turnRate));
+ if(plump)pad(0,-.057,.037,.94,.88);
+ else{
+  pad(0,-.346+offset,.407+offset,.716,.584);
+  // Follow the cheek that leads a turn, and both sides of the oval snout.
+  pad(.465*u,.465*c+offset,.465*c+offset,.68,.576)
+ }
+ // The centre pad keeps a straight push centred between the nostrils.
+ pad(nose*u,nose*c+offset,nose*c+offset,plump?.80:.575,.148);
+ for(let side of [-1,1]){
+  let z=nose*c-.08*side*u+offset;
+  pad(nose*u+.08*side*c,z,z,plump?.80:.575,plump?.15:.143);
+  if(plump)pad(side*.32,-.417-.08*step,.417+.08*step,.18,.14);
+  else pad(side*stance,-.549-.207*step,.52+.207*step,.22,.15+.009*step)
+ }
+}
+function resolveMelons(p,root,prev,turn,dt,pig){
+ let s=root.scale.x,fx=sin(root.rotation.y),fz=cos(root.rotation.y);
+ let playerContact=root===player,blocked=false;
+ let dx=p.x-prev.x,dz=p.z-prev.z;
+ for(let o of wholeMelons){
+  let q=o.g.position,x=q.x-p.x,z=q.z-p.z;
+  if(x*x+z*z>(1.32*s+o.r)**2||p.y>=q.y+o.r)continue;
+  let depth=0,nx=0,nz=0,sweep=0;
+  // A horizontal capsule along the spine, with smaller pads for snout and feet.
+  // A low melon beside a large pig can reach the hooves but miss the belly.
+  function pad(side,back,front,h,r){
+   let dy=q.y-p.y-h*s,rr=(o.r+r*s)**2-dy*dy;
+   if(rr<=0)return;
+   let at=clamp(x*fx+z*fz,back*s,front*s);
+   let ax=at*fx+side*s*fz,az=at*fz-side*s*fx;
+   let u=x-ax,v=z-az,d2=u*u+v*v;
+   if(d2>=rr)return;
+   let d=sqrt(d2),overlap=sqrt(rr)-d;
+   if(overlap<=depth)return;
+   depth=overlap;
+   nx=d>1e-7?u/d:fz;nz=d>1e-7?v/d:-fx;
+   sweep=turn*(az*nx-ax*nz)
+  }
+  // A long sprint step can cross several pads. Check the corrected pose again.
+  for(let pass=0;pass<3;pass++){
+   depth=0;x=q.x-p.x;z=q.z-p.z;
+   melonPads(pad,pig);
+   if(depth<1e-5)break;
+   let ox=q.x,oz=q.z;
+   if(!o.vine||playerContact){
+    q.x+=nx*depth;q.z+=nz*depth;
+    confineFood(o,o.slide);
+    if(o.vine)constrainMelon(o,q,ox,oz);
+    groundRoll(o,q.x-ox,q.z-oz,dt);
+    if(o.vine){
+     if(q.x!==ox||q.z!==oz)shapeVine(o)
+    }else{
+     // Only motion into the contact contributes momentum. Repairing an
+     // overlap after landing must not shoot the fruit across the yard.
+     let v=o.slide||(o.slide=new V());
+     let speed=clamp((dx*nx+dz*nz+sweep)/max(.001,dt),0,7);
+     let impulse=max(0,speed-v.x*nx-v.z*nz);
+     v.x+=nx*impulse;v.z+=nz*impulse;v.clampLength(0,7)
+    }
+   }
+   // The vine, a fence or the edge of the map may stop the melon. Return just
+   // the unresolved normal distance to the pig, preserving sideways movement.
+   let left=depth-(q.x-ox)*nx-(q.z-oz)*nz;
+   if(left>1e-6){
+    p.x-=nx*left;p.z-=nz*left;blocked=true
+   }
+  }
+ }
+ return blocked
+}
+// Loose snacks stay pushable and never block pickup or a feeding approach.
 function nudge(p,dx,dz,size,dt,ignore){
  let step=hypot(dx,dz);
  if(step<.00001||dt<=0)return;
  function contact(o){
   if(o===ignore||o.state!=='loose')return;
-  let q=o.g.position,x=q.x-p.x,z=q.z-p.z,r=o.r||.19,reach=.64*size+r;
+  let q=o.g.position,x=q.x-p.x,z=q.z-p.z,r=.19,reach=.64*size+r;
   if(x*x+z*z>reach*reach||p.y>q.y+r+.13)return;
   let d=hypot(x,z)||1,nx=x/d,nz=z/d;
   let closing=(dx*nx+dz*nz)/dt;
   if(closing<=.01)return;
-  if(o.vine){
-   if(p!==player.position)return;
-   o.pushing=true
-  }
   let v=o.slide||(o.slide=new V());
   let add=max(0,min(7,closing*1.07)-v.x*nx-v.z*nz);
   v.x+=nx*add;v.z+=nz*add;v.clampLength(0,7)
  }
  for(let o of roots)contact(o);
- for(let o of wholeMelons)contact(o)
 }
 function roundRadius(o){
  return o.r||(o.kind==='apple'?.215:o.kind==='potato'?.185:0)
@@ -6156,6 +6231,19 @@ function settle(o){
  groundRoll(o,0,0,.016);
  if(o.offered){o.offered=false;offerFood(o)}
 }
+function confineFood(o,v){
+ let p=o.g.position;
+ p.x=clamp(p.x,-149,149);p.z=clamp(p.z,-149,149);
+ for(let a of obstacles){
+  let dx=p.x-a.x,dz=p.z-a.z,r=a.r+(o.r||.2);
+  if(dx*dx+dz*dz>=r*r)continue;
+  let d=hypot(dx,dz)||1;
+  p.x=a.x+dx*r/d;p.z=a.z+dz*r/d;
+  if(!v)continue;
+  let vn=min(0,(v.x*dx+v.z*dz)/d);
+  v.x-=dx/d*vn;v.z-=dz/d*vn
+ }
+}
 function slideFood(o,dt){
  let v=o.slide;
  if(!v)return;
@@ -6164,16 +6252,8 @@ function slideFood(o,dt){
   o.slide=null;return
  }
  let g=o.g,p=g.position,x=p.x,z=p.z;
- p.x=clamp(x+v.x*dt,-149,149);p.z=clamp(z+v.z*dt,-149,149);
- for(let a of obstacles){
-  let dx=p.x-a.x,dz=p.z-a.z,r=a.r+(o.r||.2);
-  if(dx*dx+dz*dz>=r*r)continue;
-  let d=hypot(dx,dz)||1;
-  p.x=a.x+dx*r/d;p.z=a.z+dz*r/d;
-  let vn=min(0,(v.x*dx+v.z*dz)/d);
-  v.x-=dx/d*vn;v.z-=dz/d*vn
- }
- if(o.vine)constrainMelon(o,p,x,z);
+ p.x+=v.x*dt;p.z+=v.z*dt;
+ confineFood(o,v);
  groundRoll(o,p.x-x,p.z-z,dt);
  let r=roundRadius(o);
  if(r&&!o.vine){
@@ -6723,6 +6803,10 @@ function move(dt){
  }
  if(!airborne)p.y=floorY;
  springBed(p,contactTime,hitSpeed);
+ if(rollTime<0&&!bed.load&&resolveMelons(p,player,previousPosition,travel,dt)){
+  ground=height(p.x,p.z);
+  if(!airborne)p.y=max(ground,support)
+ }
  onRock=!airborne&&support>ground;
  groundGap=p.y-ground;
  blob.position.y=.019-groundGap;soft.opacity=1/(1+2.5*groundGap);
@@ -6821,7 +6905,7 @@ for(let [x,z,size,yaw0,plump=false] of residents){
   goal:root.position.clone(),wait:herd.length*.45,
   phase:herd.length*1.39,pace:0,speed:1,blink:1+herd.length*.74})
 }
-// Choose a clear straight walk. This routine only considers scenery and pigs.
+// Choose a clear straight walk around scenery and tethered melons.
 const yard={x:0,z:-1.9,radius:17};
 function yardDistance(p){return hypot(p.x-yard.x,p.z-yard.z)}
 function wander(pig){
@@ -6830,10 +6914,11 @@ function wander(pig){
   let angle=Math.random()*tau,len=2+Math.random()*5;
   let dx=sin(angle),dz=cos(angle),x=p.x+dx*len,z=p.z+dz*len;
   if(hypot(x-yard.x,z-yard.z)>yard.radius-.45)continue;
-  if(obstacles.some(o=>{
+  function crosses(o,r){
    let a=o.x-p.x,b=o.z-p.z,t=clamp(a*dx+b*dz,0,len);
-   return t>0&&(a-t*dx)**2+(b-t*dz)**2<(o.r+.94*pig.root.scale.x)**2
-  }))continue;
+   return t>0&&(a-t*dx)**2+(b-t*dz)**2<(r+.94*pig.root.scale.x)**2
+  }
+  if(obstacles.some(o=>crosses(o,o.r))||wholeMelons.some(o=>o.vine&&crosses(o.g.position,o.r)))continue;
   pig.goal.set(x,0,z);pig.speed=.85+Math.random()*.85;return
  }
  pig.wait=.6
@@ -6939,17 +7024,19 @@ function pursuitAngle(pig,dx,dz,d){
   gate(true,pen.back,0);gate(true,pen.front,0);gate(false,-pen.halfWidth,-.3);gate(false,pen.halfWidth,-.3);
   if(via){dx=via[0];dz=via[1];d=hypot(dx,dz);angle=Math.atan2(dx,dz)}
  }
- let u=dx/d,v=dz/d,first=min(4.8,d),hit=null,side=0;
- for(let o of obstacles){
+ let u=dx/d,v=dz/d,first=min(4.8,d),hit=null,side=0,radius=0;
+ function consider(o,r){
   let x=o.x-p.x,z=o.z-p.z,along=x*u+z*v;
-  if(along<=0||along>=first)continue;
+  if(along<=0||along>=first)return;
   let cross=x*v-z*u;
-  if(abs(cross)<o.r+(pig.plump?.91:.84)*pig.root.scale.x){hit=o;side=cross;first=along}
+  if(abs(cross)<r+(pig.plump?.91:.84)*pig.root.scale.x){hit=o;side=cross;first=along;radius=r}
  }
+ for(let o of obstacles)consider(o,o.r);
+ for(let o of wholeMelons)if(o.vine)consider(o.g.position,o.r+.1*pig.root.scale.x);
  if(!hit){pig.detour=null;return angle}
  if(pig.detour!==hit){pig.detour=hit;pig.passSide=side>0?-1:1}
  let bearing=Math.atan2(hit.x-p.x,hit.z-p.z);
- return bearing+pig.passSide*Math.asin(min(1,(hit.r+.93*pig.root.scale.x)/hypot(first,side)))
+ return bearing+pig.passSide*Math.asin(min(1,(radius+.93*pig.root.scale.x)/hypot(first,side)))
 }
 function followPace(pig,d,dt){
  pig.closing=d>(pig.closing?2.55:3.22);
@@ -7032,6 +7119,10 @@ function walkHerd(dt){
    let delta=hypot(x-p.x,z-p.z),limit=7.65*dt;
    if(delta>limit){x=mix(p.x,x,limit/delta);z=mix(p.z,z,limit/delta)}
    speed=min(delta,limit)/max(.001,dt)
+  }
+  herdStep.set(x,pigGround(x,z,root.scale.x),z);
+  if(resolveMelons(herdStep,root,p,turn,dt,pig)){
+   x=herdStep.x;z=herdStep.z;blocked=true;speed=0
   }
   nudge(p,x-p.x,z-p.z,root.scale.x,dt,seeking);
   let stepDistance=hypot(x-p.x,z-p.z);
@@ -7294,6 +7385,25 @@ previewButtons.forEach((button,index)=>button.onclick=()=>{
  pendingPreviews.push(index);
  button.blur()
 });
+// Stop the preview's forward lean at the melon skin. Damage is still applied
+// by strikeMelon, once per attack, independent of the animation.
+function melonLungeScale(z,stretch,lift,pitch,squash){
+ let p=player.position,fx=sin(heading),fz=cos(heading),scale=1;
+ for(let o of wholeMelons){
+  let q=o.g.position,x=q.x-p.x,d=q.z-p.z;
+  if(x*x+d*d>5||p.y>=q.y+o.r)continue;
+  let along=x*fx+d*fz,side=x*fz-d*fx;
+  if(along<=0)continue;
+  melonPads((lateral,back,front,h,r)=>{
+   let high=h*(1-squash),dy=q.y-p.y-lift-high*cos(pitch)+front*sin(pitch);
+   let rr=(o.r+r)**2-dy*dy-(side-lateral)**2;
+   if(rr<=0)return;
+   let room=along-sqrt(rr)-front*cos(pitch)-high*sin(pitch);
+   scale=min(scale,room/(z+front*stretch))
+  })
+ }
+ return max(0,scale)
+}
 function playPreview(dt){
  previewLayer.position.set(0,0,0);previewLayer.rotation.set(0,0,0);previewLayer.scale.setScalar(1);
  gold.visible=false;
@@ -7315,8 +7425,9 @@ function playPreview(dt){
  }
  const {y=0,z=0,pitch=0,bank=0,squash=0,stretch=0,fold=0,reach=0,brace=0,flap=0,tail:sway=0,eyes:lid=0,rays=0}=clip.pose(t);
  previewLayer.rotation.set(pitch,0,bank);
- previewLayer.scale.set(1+.42*squash,1-squash,1+stretch);
- previewLayer.position.set(0,y-fold*.76,z);
+ let reachScale=preview.index===0&&z>0?melonLungeScale(z,stretch,y-fold*.76,pitch,squash):1;
+ previewLayer.scale.set(1+.42*squash,1-squash,1+stretch*reachScale);
+ previewLayer.position.set(0,y-fold*.76,z*reachScale);
  const pos=skinGeo.attributes.position;
  for(let j=0;j<legWeights.length;j++){
   let w=legWeights[j];if(!w)continue;
@@ -7374,6 +7485,8 @@ function emote(expression){
 }
 function update(dt){
  elapsed+=dt;hint-=dt;kick=max(0,kick-dt*3);bite=max(0,bite-dt*3.6);
+ // Advance free rolling once, then solve contacts against the new poses.
+ for(let o of wholeMelons)if(o.slide)slideFood(o,dt);
  if(hiding){previousPosition.copy(player.position);hidePose(dt)}else move(dt);
  view(dt);emote(playPreview(dt));swayTrees(dt);
  if(!airborne&&!pulling)nudge(player.position,player.position.x-previousPosition.x,player.position.z-previousPosition.z,1,dt);
@@ -7382,7 +7495,6 @@ function update(dt){
  chime.rotation.z=bellTime<1.25?.68*sin(bellTime*22)*Math.exp(-3.25*bellTime):0;
  for(let o of roots)slideFood(o,dt);
  for(let o of wholeMelons){
-  slideFood(o,dt);
   o.g.visible=o.g.position.distanceToSquared(player.position)<48**2;
   if(o.vine)o.vine.patch.visible=o.g.visible;
   if(o.wobble){o.wobble=max(0,o.wobble-dt);let a=o.wobble*.25*sin(o.wobble*33);o.g.scale.set(1-a,1+a,1-a)}
