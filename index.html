@@ -7918,6 +7918,7 @@ hide.material.onBeforeCompile=shader=>{
   ${spookyFabric()}
   if(look==36.)base=mix(vec3(.052,.023,.019),base,smoothstep(-.66,-.59,p.y));
   if(look==38.)base=mix(vec3(.73,.052,.054),base,smoothstep(-.61,-.598,p.y));
+  ${chefFabric()}
   vec3 skin=mix(vColor.rgb*base,diffuseColor.rgb*vec3(.54,.416,.248)*vCoat.z,cover.y);
   diffuseColor.rgb=mix(skin,diffuseColor.rgb*vec3(.177,.097,.051)*vCoat.z,cover.x);
  `).replace('#include <roughnessmap_fragment>',`
@@ -7991,6 +7992,7 @@ hide.material.onBeforeCompile=shader=>{
    }
    outgoingLight+=gleam*lit;
   }
+  ${chefGlaze()}
   #include <opaque_fragment>
  `)
 };
@@ -9956,6 +9958,151 @@ function dressBowl(id,head,back){
   }
  }
 }
+function dressStack(id,head,back){
+ // A passenger, never a member of the herd. Start with the clean, pre-wardrobe rig.
+ const rider=residentRig.getObjectByName('torso').clone(),size=.68;
+ const part=name=>rider.getObjectByName(name),coat=part('skin');
+ const dots=[part('eye0'),part('eye1')],flaps=[part('ear0'),part('ear1')];
+ const curl=part('curl'),sniff=part('muzzle');
+ rider.traverse(o=>{
+  if(o.geometry===sphere)o.geometry=pigSphere;
+  if(o.geometry===snout)o.geometry=pigNose
+ });
+ coat.geometry=pigSkin;
+ coat.material=peach.clone();coat.material.vertexColors=true;coat.material.onBeforeCompile=peach.onBeforeCompile;
+ coat.material.color.set(0xffc8a4);
+ const seat=group(back),pivot=group(seat);
+ pivot.add(rider);rider.name='passenger';rider.scale.setScalar(size);
+ const counter=new T.Quaternion();
+ return t=>{
+  // Hop to the side before the back touches down. Return as the hooves plant.
+  const ease=T.MathUtils.smoothstep;
+  let off=rollTime<0?0:ease(rollTime,.1,.81)*(1-ease((rollTime-riseAt)/riseDuration,.21,.96));
+  let swing=off*PI*.5,hump=sin(PI*off),beat=stride*sin(phase-.44);
+  let tuck=(hiding?.tuck||0),rest=.942+.007*cos(3.27*t)+.013*beat-.031*tuck;
+  let lift=rest*cos(swing)+.125*hump;
+  let dx=(-1.73-body.position.x)*sin(swing)+.021*beat,dz=.083+.032*beat+.128*tuck-body.position.z*off;
+  if(off){
+   let x=body.position.x+dx,z=body.position.z+dz;
+   let ground=pigGround(player.position.x+cos(heading)*x+sin(heading)*z,
+    player.position.z+cos(heading)*z-sin(heading)*x,size);
+   lift+=off*(ground-player.position.y+size*.73-body.position.y);
+  }
+  counter.copy(body.quaternion).invert();
+  pivot.quaternion.identity().slerp(counter,off?ease(rollTime,.15,.44)*(1-ease((rollTime-riseAt)/riseDuration,.52,.96)):0);
+  seat.scale.set(1+off*(1/body.scale.x-1),1+off*(1/body.scale.y-1),1+off*(1/body.scale.z-1));
+  rider.position.set(dx,lift,dz);
+  rider.rotation.set(.051+.022*sin(3.27*t)+.043*beat-.32*body.rotation.x-.19*hump,
+   .049*sin(1.81*t)+.41*face.rotation.y+.52*off,
+   .035*sin(2.18*t)-.045*beat+.14*hump,'YXZ');
+  let blink=clamp(abs((t+.37)%3.27-1.63)*13,.055,1);
+  for(let i=0;i<2;i++){
+   dots[i].scale.set(1,blink,.35+.65*blink);
+   flaps[i].rotation.x=ears[i].hinge.rotation.x*.53+.064*sin(4.7*t+i)+.15*beat-.27*hump;
+   flaps[i].rotation.z=.059*sin(t*3.7+i)
+  }
+  curl.rotation.x=.105+.122*sin(6.52*t)+.133*beat-.22*hump;
+  curl.rotation.y=.15*sin(3.86*t);
+  sniff.position.y=-.157+.006*sin(5*t)
+ }
+}
+// Glaze and fabric follow the rest coordinates, underneath any dirt.
+function chefFabric(){
+ return `
+  if(look==40.){
+   float toast=p.y-.19*p.z+.028*sin(7.*p.z+5.*p.x);
+   vec3 gold=mix(vec3(.95,.242,.044),vec3(1.,.431,.084),smoothstep(-.46,.18,toast));
+   base=mix(gold,vec3(.81,.185,.017),smoothstep(.10,.72,toast));
+   base=mix(base,vec3(.59,.11,.019),.36*(1.-smoothstep(-.73,-.53,p.y)));
+  }
+  if(look==41.){
+   float top=p.y+.064-.21*p.z+.86*max(p.z-.274,0.);
+   float hem=max(max(top,-.418-p.z),-.518-p.y);
+   float w=clamp(fwidth(hem),.002,.026);
+   vec3 piping=vec3(.47,.59,.68);
+   vec3 cloth=mix(vec3(.97,.941,.814),piping,smoothstep(-.025,-.015,hem));
+   float stripe=abs(p.z+.333)-.048;
+   base=mix(cloth,base,smoothstep(-w,w,hem));
+   base=mix(mix(vec3(.72,.026,.066),vec3(.93,.095,.092),smoothstep(-.019,.0,stripe)),base,smoothstep(-w,w,stripe));
+  }
+ `
+}
+function chefGlaze(){
+ return `
+  if(look==40.){
+   vec3 viewRay=normalize(vViewPosition);
+   vec3 skyRay=reflect(-viewRay,normal);
+   float warm=clamp(.06+length(outgoingLight)*1.36,.10,1.);
+   float stripe=pow(max(0.,dot(skyRay,vec3(-.469,.624,.625))),53.);
+   float fill=pow(max(0.,dot(skyRay,vec3(.751,.562,.345))),22.);
+   float rim=pow(clamp(1.-dot(normal,viewRay),0.,1.),3.);
+   outgoingLight+=clean*warm*vec3(1.,.722,.29)*(.49*stripe+.18*fill+.143*rim);
+  }
+ `
+}
+function dressChef(id,head,back){
+ if(id===40)return;
+ const milk=matte(0xfff9e9),snow=matte(0xfffef7),shade=matte(0xd4d9dc),red=matte(0xee3c56),wine=matte(0x9f233b);
+ const ovalGeo=new T.SphereGeometry(1,18,12);
+ const oval=(p,m,x,y,z,a,b,c)=>ball(p,m,x,y,z,a,b,c,ovalGeo);
+ function stitch(p,m,coords,w){
+  return mesh(p,new T.TubeGeometry(new T.CatmullRomCurve3(coords.map(v=>new V(...v))),24,w,7,false),m)
+ }
+ // Fluted crown with a gathered band and a trefoil front silhouette.
+ const cap=group(head,0,.438,.477);
+ const profile=[[.151,0],[.206,.012],[.214,.039],[.215,.139],[.208,.153],[.224,.18],[.273,.315],[.236,.38],[.01,.392]];
+ const fabric=new T.LatheGeometry(profile.map(([x,y])=>new T.Vector2(x,y)),48);
+ const attr=fabric.attributes.position;
+ for(let i=0;i<attr.count;i++){
+  let a=attr.getX(i),b=attr.getY(i),c=attr.getZ(i);
+  let r=1+.053*cos(12*Math.atan2(a,c))*T.MathUtils.smoothstep(b,.139,.262);
+  attr.setXYZ(i,a*r,b,c*r)
+ }
+ fabric.computeVertexNormals();
+ mesh(cap,fabric,milk).scale.z=.9;
+ for(const [y,m,w] of [[.048,shade,.008],[.127,red,.013]]){
+  const cord=mesh(cap,new T.TorusGeometry(.214,w,8,38),m,0,y,0);
+  cord.rotation.x=PI/2;cord.scale.y=.9
+ }
+ for(let j=0;j<6;j++){
+  const a=tau*j/6+PI/6;
+  oval(cap,j%2?milk:snow,.171*cos(a),.342,.139*sin(a),.156,.144,.136)
+ }
+ oval(cap,snow,0,.401,.028,.206,.148,.19);
+ oval(cap,red,0,.092,.197,.03,.031,.012);
+ oval(cap,0xffdc76,0,.094,.21,.016,.016,.007);
+ // The waist ties sit on the upper side of the apron, away from the tail.
+ const bow=group(back,0,.526,-.333);
+ for(const s of [-1,1]){
+  const loop=oval(bow,red,.104*s,.032,.014,.104,.033,.067);
+  loop.rotation.y=-s*.22;loop.rotation.z=.21*s;
+  oval(bow,wine,.124*s,.059,.016,.043,.009,.03);
+  const end=oval(bow,red,.083*s,.004,-.103,.038,.015,.124);
+  end.rotation.y=-s*.63;end.rotation.x=.19;
+  // Condense the bib's side stitching onto the curved flank.
+  const buttons=[[.178,-.098],[.178,-.183],[.178,-.268],[.042,-.098],[.042,-.183],[.042,-.268]];
+  for(const [z,y] of buttons){
+   let lo=0,hi=.66;
+   for(let k=0;k<11;k++){const x=(lo+hi)*.5;if(skin(x,y,z)>0)hi=x;else lo=x}
+   oval(back,0x674738,s*(lo+.005),y,z,.014,.019,.019)
+  }
+ }
+ oval(bow,wine,0,.047,0,.05,.04,.047);
+ // Two slim neckerchief ends follow the head rather than the body.
+ for(const s of [-1,1]){
+  const points=[[0,-.41],[.095,-.406],[.17,-.399],[.265,-.374],[.344,-.325],[.423,-.257],[.48,-.196]];
+  stitch(head,red,points.map(([x,y])=>[x*s,y,faceZ(x,y)+.005]),.019)
+ }
+ oval(head,wine,0,-.415,.894,.046,.031,.025);
+ return t=>{
+  const fold=rollTime<0?0:T.MathUtils.smoothstep(abs(body.rotation.z),.22,1.32);
+  cap.rotation.x=.108+.032*sin(3.3*t)+.047*airPose;
+  cap.rotation.z=.027*sin(3.1*t)+.052*stride*sin(phase);
+  cap.scale.y=(1-.74*fold)*(1+.017*cos(6.2*t));
+  bow.rotation.y=.048*sin(3.55*t);
+  bow.scale.y=1-.71*fold
+ }
+}
 // Only the active outfit is attached to the player. Reuse meshes between visits.
 const wardrobe=(()=>{
  const looks=[
@@ -9978,9 +10125,10 @@ const wardrobe=(()=>{
   {name:'木乃伊猪',fur:0xffb99d,rim:0xdc7181,snout:0xff8390},{name:'僵尸猪',fur:0xade1cf,rim:0x53789b,snout:0xf08da1},
   {name:'大象'},{name:'理工猪'},
   {name:'抽象猪',fur:0xffcdb5,rim:0xf795a6,snout:0xf98f9c},{name:'像素猪'},
-  {name:'山猪',fur:0x936e5c,rim:0xf38a91,snout:0xff7396},{name:'小猪'},{name:'盛碗猪'}
+  {name:'山猪',fur:0x936e5c,rim:0xf38a91,snout:0xff7396},{name:'小猪'},{name:'盛碗猪'},
+  {name:'猪叠猪'},{name:'烤猪',fur:0xff9c42,rim:0xdd5450,snout:0xf46745,gloss:.285},{name:'猪厨'}
  ];
- const pages=[['经典',0],['头饰',5],['奇幻',10],['光泽',17],['科技',22],['扮演',28],['趣味',32],['百变',34]];
+ const pages=[['经典',0],['头饰',5],['奇幻',10],['光泽',17],['科技',22],['扮演',28],['趣味',32],['百变',34],['搭档',39]];
  const bright=ink.clone();bright.color.set(0xfff5db);
  const stalks=ears.map(({hinge})=>{
   const parts=[];hinge.traverse(o=>{if(o.isMesh)parts.push([o,o.material===pink])});return parts
@@ -10006,6 +10154,8 @@ const wardrobe=(()=>{
   if(id===34||id===36)tick=dressWild(id,head,back);
   if(id===35)tick=dressPixel(head,back);
   if(id===38)tick=dressBowl(id,head,back);
+  if(id===39)tick=dressStack(id,head,back);
+  if(id===40||id===41)tick=dressChef(id,head,back);
   return {head,back,tick,fur:part(spec.fur,peach),rim:part(spec.rim,pink),snout:part(spec.snout,nose)}
  }
  function paint(id){
