@@ -118,9 +118,20 @@ body.dressing :is(#hud,#pad){display:none}
 #closet svg{width:19px;height:19px;stroke:currentColor;stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round;fill:none}
 #closet #skinApply{background:#ffe89b;color:#413622;gap:4px;padding:0 17px;margin-left:7px}
 #skinCounter{width:96px;text-align:center;font-size:17px;line-height:1.35}
-#skinDots{display:flex;justify-content:center;gap:5px;margin-top:6px}
-#skinDots i{background:#ffffff61;border-radius:10px;width:5px;height:5px}
-#skinDots .picked{width:15px;background:#ffe599}
+#skinCount{font-size:11px;line-height:1.2;color:#ffedc4;letter-spacing:1px;font-variant-numeric:tabular-nums;margin-top:2px}
+#closet #skinSeries{position:absolute;left:0;right:0;bottom:calc(100% + 6px);display:flex;gap:3px;padding:4px;background:#173b32ed;border:1px solid #fffae29e;border-radius:26px}
+#closet #skinSeries button{flex:1;height:44px;padding:0 3px;min-width:0;background:transparent;color:#fff7db;font-size:14px}
+#closet #skinSeries kbd{font:600 12px system-ui;margin:0 5px 0 0;padding:1px 4px;background:#ffffff26;color:inherit}
+#closet #skinSeries [aria-pressed=true]{background:#ffebad;color:#49331f}
+#closet #skinSeries [aria-pressed=true] kbd{background:#ab721630}
+@media(max-height:430px) and (min-width:690px){
+ #closet:not([hidden]){left:calc(50% + 143px)}
+ #closet #skinSeries{right:calc(100% + 8px);left:auto;width:278px;bottom:-1px}
+ #closet #skinSeries kbd{display:none}
+}
+@media(max-height:360px) and (max-width:689px){
+ #closet #skinSeries{display:none}
+}
 .touch #closet kbd{display:none}
 @media(max-width:475px){
  #closet:not([hidden]){gap:2px;padding:5px}
@@ -132,8 +143,9 @@ body.dressing :is(#hud,#pad){display:none}
 </style>
 <body>
 <div id="closet" role="group" aria-label="草垛换装" hidden>
+ <div id="skinSeries" role="group" aria-label="外观分类"></div>
  <button id="skinPrev" aria-label="上一个外观"><svg viewBox="0 0 24 24"><path d="m15 5-7 7 7 7"/></svg><kbd>A</kbd></button>
- <div id="skinCounter"><span id="skinName" aria-live="polite"></span><div id="skinDots" aria-hidden="true"></div></div>
+ <div id="skinCounter"><span id="skinName" aria-live="polite"></span><div id="skinCount"></div></div>
  <button id="skinNext" aria-label="下一个外观"><kbd>D</kbd><svg viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></svg></button>
  <button id="skinApply"><kbd>E</kbd>确认钻出</button>
 </div>
@@ -5029,7 +5041,7 @@ const tracks=(()=>{
 })();
 // Each contact band stores exposure, independent of the short-lived hoof prints.
 // Bake irregular lobes in body coordinates so they stay attached through a roll.
-const lookUniform={value:0};
+const lookUniform={value:0},outfitTint={value:peach.color.clone()};
 const coat=(()=>{
  const smooth=T.MathUtils.smoothstep,points=rest.slice(),normals=baseNormals.slice();
  const edges=new T.BufferAttribute(new Float32Array(rest.length).fill(-1),3);
@@ -5073,7 +5085,7 @@ const coat=(()=>{
  // Rebuild a single continuous raised surface, reusing the pig's own topology.
  function sculptCoat(){
   let look=lookUniform.value;
-  if(look<3&&!back.mud&&!back.earth&&!belly.mud&&!belly.earth){
+  if(look!==3&&look!==4&&!back.mud&&!back.earth&&!belly.mud&&!belly.earth){
    points.set(rest);normals.set(baseNormals);edges.array.fill(-1);edges.needsUpdate=true;return
   }
   for(let j=0,i=0;j<count;j++,i+=3){
@@ -5090,7 +5102,7 @@ const coat=(()=>{
    if(look===4)w=max(w,f+.23*foot+.23*specks[j]-.028-(1-spotMask[j]));
    edges.setXYZ(j,w,d,shade);
    let wet=smooth(w,-.067,.074),dry=smooth(d,-.092,.096)*(1-wet);
-   let rollOff=1-smooth(rest[i+2],.52,.84)*(look>=3?.57:1);
+   let rollOff=1-smooth(rest[i+2],.52,.84)*(look===3||look===4?.57:1);
    let height=rollOff*(1-.69*foot)*(.005+.028*smooth(f+.38*max(mud,look===4?.66:0),.19,.73)+.016*specks[j]);
    let h=bulge[j]=wet*height+dry*rollOff*(.004+.011*smooth(dustField[j]+.37*max(dirt,look===3?.55:0),.24,.69));
    points[i]=rest[i]+baseNormals[i]*h;
@@ -5705,10 +5717,11 @@ function hidePose(dt){
  let t=h.t=min(1.5,h.t+dt);
  if(t===1.5&&h.out)h.leave=min(.61,h.leave+dt);
  let exit=ease(h.leave,0,.61),enter=ease(t,.18,.81),turn=h.sign*PI*ease(t,.59,1.46);
+ h.showBack=mix(h.showBack||0,wardrobe.reveal,1-Math.exp(-9*dt));
  let reveal=ease(t,.91,1.42),peek=reveal*(1-ease(h.leave,.055,.48)),pop=pulse(t,1.08,1.34,1.36,1.5);
  let burrow=pulse(t,.16,.44,.54,.8),walking=sin(enter*PI)+sin(exit*PI);
  let wriggle=sin(turn),breath=sin(3.35*elapsed);
- let travel=((h.d-pile.r+.98)*enter-.505*reveal-.04*pop-.018*breath*reveal)*(1-exit);
+ let travel=((h.d-pile.r+.98)*enter-(.505+h.showBack)*reveal-.04*pop-.018*breath*reveal)*(1-exit);
  heading=player.rotation.y=h.angle+h.turn*ease(t,0,.35)+turn;
  let land=pulse(h.leave,.32,.455,.46,.61);
  let y=.732+.61*peek-.133*burrow+.018*walking+.08*pop+.012*breath-.047*land;
@@ -6456,40 +6469,111 @@ function growVine(o,angle){
  let base=home.clone().addScaledVector(dir,-1.56);
  base.y=height(base.x,base.z);
  let patch=group(scene,base.x,base.y,base.z);
- let vine={dir,home,base,patch,links:[],mat:matte(0x517b26),tension:0};
- o.vine=vine;
- for(let i=0;i<14;i++)vine.links.push(mesh(patch,trunk,vine.mat));
+ const spans=32,mat=matte(0x517b26),geo=new T.CylinderGeometry(1,1,1,8,spans,true);
+ let vine=o.vine={dir,home,base,patch,mat,geo,tension:0,extension:0,side:-1,bow:-.3,links:[],path:[]};
+ mesh(patch,geo,mat);
+ for(let i=0;i<=spans;i++){
+  vine.path.push(new V());
+  if(i)vine.links.push({position:new V()})
+ }
  for(let i=0;i<12;i++){
   let a=i*2.4,x=sin(a)*(.23+i%3*.165),z=cos(a)*(.23+i%3*.165);
   let leaf=ball(patch,[0x4b8839,0x779d2a,0x659839][i%3],x,height(base.x+x,base.z+z)-base.y+.101,z,.18,.055,.271,appleLeaf);
   leaf.rotation.set(.26*sin(i),a,.36*cos(i))
  }
- for(let i of [3,6,9]){
+ for(let i of [5,10,14]){
   let leaf=ball(patch,0x689c33,0,0,0,.185,.047,.14,appleLeaf);
   leaf.rotation.z=.31;vine.links[i].leaf=leaf
  }
  shapeVine(o)
 }
-function shapeVine(o){
- let {dir,base,patch,links,tension,mat}=o.vine,p=o.g.position;
- mat.color.set(0x517b26).lerp(color(0xf6c346),tension);
- let prev=new V(0,.07,0),axis=new V(),end=new V();
- for(let i=0;i<links.length;i++){
-  let t=(i+1)/links.length,w=sin(t*tau)*.36*(1-tension);
-  let x=mix(base.x,p.x,t)+dir.z*w,z=mix(base.z,p.z,t)-dir.x*w;
-  let y=mix(height(x,z)+.082+.24*tension,p.y+o.r+.032,t**5);
-  end.set(x-base.x,y-base.y,z-base.z);
-  let part=links[i];part.position.lerpVectors(prev,end,.5);
-  axis.subVectors(end,prev);part.scale.set(.046,axis.length()+.026,.046);
-  part.quaternion.setFromUnitVectors(upAxis,axis.normalize());
-  if(part.leaf)part.leaf.position.copy(part.position).addScaledVector(unitSpin.set(dir.z,.16,-dir.x),i===6?-.14:.14);
-  prev.copy(end)
+// The stalk is fixed to the striped pole. As the slack runs out, the
+// tangential pull there opposes rolling away from the root, not across it.
+const vineDrag=new V(),vineAxis=new V(),vineArm=new V(),vinePull=new V();
+function windMelon(o,axis,angle,dx,dz,n){
+ let v=o.vine,g=o.g,p=g.position,steps=Math.ceil(angle/.13),da=angle/steps;
+ for(let i=1;i<=steps;i++){
+  let x=p.x-dx*(1-i/steps),z=p.z-dz*(1-i/steps);
+  v.extension=(x-v.home.x)*v.dir.x+(z-v.home.z)*v.dir.z;
+  vinePull.set(v.base.x-x,0,v.base.z-z).projectOnPlane(n).normalize();
+  vineArm.copy(o.stem).normalize().applyQuaternion(g.quaternion);
+  let wrap=Math.asin(clamp(-vineArm.dot(vinePull),-1,1));
+  v.tension=clamp((v.extension+o.r*wrap-.22)/1.26);
+  vineAxis.crossVectors(vineArm,vinePull).projectOnPlane(n).normalize();
+  g.rotateOnWorldAxis(axis,da);
+  g.rotateOnWorldAxis(vineAxis,-da*vineAxis.dot(axis)*v.tension);
+  // Keep the tether above the contact patch even after repeated side pushes.
+  vineArm.copy(o.stem).normalize().applyQuaternion(g.quaternion);
+  if(vineArm.dot(n)<.24)g.rotateOnWorldAxis(vineAxis.crossVectors(vineArm,n).normalize(),Math.acos(clamp(vineArm.dot(n),-1,1))-Math.acos(.24))
  }
+}
+function shapeVine(o){
+ let {dir,base,links,tension,mat,path,geo}=o.vine,g=o.g,p=g.position;
+ mat.color.set(0x537f2c).lerp(color(0xd6b346),tension);
+ let tip=o.stem.clone().multiply(g.scale).applyQuaternion(g.quaternion);
+ let root=new V().subVectors(base,p);root.y+=.06;
+ // Lead to the first tangent, then follow the rind to the moving end of the stalk.
+ let radius=o.r*max(g.scale.x,g.scale.y)+.032;
+ let a=root.clone().normalize(),b=tip.clone().normalize();
+ let tangent=Math.acos(clamp(radius/root.length())),angle=Math.acos(clamp(a.dot(b),-1,1));
+ let side=b.addScaledVector(a,-a.dot(b)).normalize();
+ let turn=max(0,angle-tangent),arc=radius*turn;
+ let join=turn?new V().copy(a).multiplyScalar(radius*cos(tangent)).addScaledVector(side,radius*sin(tangent)):tip;
+ let free=root.distanceTo(join),length=free+arc,count=links.length;
+ let axis=new V(),right=new V(),out=new V(dir.z,0,-dir.x);
+ let {position,normal}=geo.attributes;
+ let bend=o.vine.bow;
+ for(let i=0;i<=count;i++){
+  let point=path[i],s=length*i/count;
+  if(i===count)point.copy(tip);
+  else if(s<=free){
+   let t=s/free,w=bend*sin(t*PI)*(.38+.83*t+.16*sin(2*t*tau)*(1-tension))*(1-T.MathUtils.smoothstep(t,.81,1));
+   point.lerpVectors(root,join,t);
+   point.x+=dir.z*w;point.z-=dir.x*w;
+   let ground=height(p.x+point.x,p.z+point.z)+.057-p.y;
+   point.y=max(ground,mix(point.y,ground,(1-.54*tension)*(1-T.MathUtils.smoothstep(t,.4,1))));
+   if(point.lengthSq()<radius*radius)point.setLength(radius)
+  }else{
+   let phase=tangent+(s-free)/radius,r=mix(radius,tip.length(),(s-free)/arc);
+   point.copy(a).multiplyScalar(r*cos(phase)).addScaledVector(side,r*sin(phase))
+  }
+  point.add(p).sub(base);
+  if(i){
+   let link=links[i-1];link.position.lerpVectors(path[i-1],point,.5);
+   if(link.leaf)link.leaf.position.copy(link.position).addScaledVector(right.set(dir.z,.09,-dir.x),i===9?-.136:.136)
+  }
+ }
+ // Parallel-transport the rings of a single continuous tube, reusing the buffer.
+ for(let i=0;i<=count;i++){
+  axis.subVectors(path[min(i+1,count)],path[max(0,i-1)]).normalize();
+  right.crossVectors(out,axis).normalize();out.crossVectors(axis,right);
+  let r=.033-.009*i/count,q=path[i];
+  for(let j=0;j<=8;j++){
+   let u=cos(j*PI/4),v=sin(j*PI/4),idx=i*9+j;
+   let x=out.x*u+right.x*v,y=out.y*u+right.y*v,z=out.z*u+right.z*v;
+   normal.setXYZ(idx,x,y,z);position.setXYZ(idx,q.x+r*x,q.y+r*y,q.z+r*z)
+  }
+ }
+ position.needsUpdate=normal.needsUpdate=true;
+ geo.computeBoundingSphere()
+}
+
+// Keep the loose runner to the side of an approaching snout. Retain the
+// chosen side through straight pushes and ease across if the pig circles.
+function tendVine(o,dt){
+ let v=o.vine,dx=player.position.x-o.g.position.x,dz=player.position.z-o.g.position.z;
+ if(dx*dx+dz*dz>10||dx*v.dir.x+dz*v.dir.z>.2)return;
+ let flank=dx*v.dir.z-dz*v.dir.x;
+ if(abs(flank)>.18)v.side=flank<0?1:-1;
+ let goal=v.side*(1-.82*T.MathUtils.smoothstep(abs(flank),.07,1));
+ if(abs(goal-v.bow)<.002)return;
+ v.bow=mix(v.bow,goal,1-Math.exp(-15*dt));
+ shapeVine(o)
 }
 function sever(o){
  let v=o.vine;if(!v)return;
  burst(v.patch.localToWorld(v.links[5].position.clone()),0x699839,8);
- scene.remove(v.patch);v.mat.dispose();o.vine=null;
+ scene.remove(v.patch);v.geo.dispose();v.patch.traverse(m=>{if(m.isMesh)m.material.dispose()});o.vine=null;
  sound(630,120,.12)
 }
 function constrainMelon(o,p,x,z){
@@ -6498,8 +6582,9 @@ function constrainMelon(o,p,x,z){
  let along=dx*dir.x+dz*dir.z,lateral=clamp(dx*dir.z-dz*dir.x,-.36,.36);
  along=clamp(along,-.12,1.05);
  p.x=home.x+dir.x*along+dir.z*lateral;p.z=home.z+dir.z*along-dir.x*lateral;
- vine.tension=clamp(along/.95);
- if(along>=1&&(p.x-x)*dir.x+(p.z-z)*dir.z>1e-6)sever(o)
+ let drag=max(0,(p.x-x)*dir.x+(p.z-z)*dir.z)*.19*vine.tension**2;
+ p.addScaledVector(dir,-drag);
+ return drag
 }
 function crackMelon(o){
  let p=o.g.position;
@@ -6549,10 +6634,10 @@ for(let i=0,p=melonGeo.attributes.position;i<p.count;i++){
 melonGeo.setAttribute('color',new T.Float32BufferAttribute(melonRGB,3));
 function wholeMelon(x,z,r){
  let fruit=group(scene,x,height(x,z)+r,z);fruit.rotation.y=x;
- let o={g:fruit,r,state:'loose',hits:0,wobble:0};wholeMelons.push(o);
+ let o={g:fruit,r,state:'loose',hits:0,wobble:0,stem:new V(.031,r+.055,0)};wholeMelons.push(o);
  growVine(o,x===2.48?3.46:x===-2.19?-.4:x===7.85?.13:x);
  ball(fruit,foodMat,0,0,0,r,r,r,melonGeo);
- tube(fruit,0x577933,[[0,r*.97,0],[.018,r+.044,0],[.064,r+.064,0]],.019)
+ tube(fruit,0x577933,[[0,r*.96,0],[.006,r+.032,0],o.stem.toArray()],.021)
 }
 for(let [x,z] of [[-3.18,.98],[1.57,.64],[3.4,-1.45],[-2.02,5.54],[7.3,-3.7]])scatterFood('slice',x,z,x*.53);
 for(let [x,z] of [[.48,-2.68],[-7.56,.73],[4.58,2.81],[-6.8,-2.1],[5.65,-2.68]])scatterFood('potato',x,z,z*.36);
@@ -6626,22 +6711,28 @@ function melonPads(pad,pig){
  let look=pig?pig.head.rotation.y:bend,c=cos(look),u=sin(look);
  let step=pig?clamp(pig.pace/1.3):stride,nose=plump?.865:.95;
  let stance=.281+(pig?0:.0055*abs(turnRate));
+ // Follow the downward pitch and landing squash of the player's head.
+ let dip=!pig&&airborne?clamp(-verticalSpeed*.03,0,.15):0;
+ let squash=pig?0:max(0,-landing.x);
+ let snoutY=plump?.80:.575-nose*c*dip-.46*squash;
  if(plump)pad(0,-.057,.037,.94,.88);
  else{
   pad(0,-.346+offset,.407+offset,.716,.584);
   // Follow the cheek that leads a turn, and both sides of the oval snout.
-  pad(.465*u,.465*c+offset,.465*c+offset,.68,.576)
+  let jaw=.465*c+offset+.15*squash-.05*dip;
+  pad(.465*u,jaw,jaw,.68-.465*c*dip-.57*squash,.576*(1+.46*squash));
+  offset+=.32*squash-.16*dip
  }
  // The centre pad keeps a straight push centred between the nostrils.
- pad(nose*u,nose*c+offset,nose*c+offset,plump?.80:.575,.148);
+ pad(nose*u,nose*c+offset,nose*c+offset,snoutY,.148);
  for(let side of [-1,1]){
   let z=nose*c-.08*side*u+offset;
-  pad(nose*u+.08*side*c,z,z,plump?.80:.575,plump?.15:.143);
+  pad(nose*u+.08*side*c,z,z,snoutY,plump?.15:.143);
   if(plump)pad(side*.32,-.417-.08*step,.417+.08*step,.18,.14);
   else pad(side*stance,-.549-.207*step,.52+.207*step,.22,.15+.009*step)
  }
 }
-function resolveMelons(p,root,prev,turn,dt,pig){
+function resolveMelons(p,root,prev,turn,dt,pig,blockedOnly=false){
  let s=root.scale.x,fx=sin(root.rotation.y),fz=cos(root.rotation.y);
  let playerContact=root===player,blocked=false;
  let dx=p.x-prev.x,dz=p.z-prev.z;
@@ -6670,11 +6761,15 @@ function resolveMelons(p,root,prev,turn,dt,pig){
    melonPads(pad,pig);
    if(depth<1e-5)break;
    let ox=q.x,oz=q.z;
-   if(!o.vine||playerContact){
+   if(!blockedOnly&&(!o.vine||playerContact)){
     q.x+=nx*depth;q.z+=nz*depth;
+    if(o.vine)foodContacts.guard(o,ox,oz);else foodContacts.mark(o,ox,oz);
     confineFood(o,o.slide);
-    if(o.vine)constrainMelon(o,q,ox,oz);
+    let vine=o.vine,drag=vine?constrainMelon(o,q,ox,oz):0;
+    if(drag)vineDrag.addScaledVector(unitSpin.set(nx,0,nz),drag*(nx*vine.dir.x+nz*vine.dir.z));
+    if(o.vine)foodContacts.guard(o,ox,oz,true);
     groundRoll(o,q.x-ox,q.z-oz,dt);
+    if(vine&&vine.extension>=1)sever(o);
     if(o.vine){
      if(q.x!==ox||q.z!==oz)shapeVine(o)
     }else{
@@ -6720,10 +6815,11 @@ function roundRadius(o){
 function groundRoll(o,dx,dz,dt){
  let g=o.g,p=g.position,r=roundRadius(o),d=hypot(dx,dz);
  let n=normal.set(height(p.x-.06,p.z)-height(p.x+.06,p.z),.12,height(p.x,p.z-.06)-height(p.x,p.z+.06)).normalize();
- if(!o.vine&&d>1e-7){
+ if(d>1e-7){
   let travel=arm.set(dx,-(dx*n.x+dz*n.z)/n.y,dz);
   unitSpin.crossVectors(n,travel).normalize();
-  if(r)g.rotateOnWorldAxis(unitSpin,travel.length()/r);
+  if(o.vine)windMelon(o,unitSpin,travel.length()/r,dx,dz,n);
+  else if(r)g.rotateOnWorldAxis(unitSpin,travel.length()/r);
   else if(o.kind!=='slice')g.rotateOnWorldAxis(unitSpin,d*2.43)
  }
  if(o.kind==='slice'){
@@ -6764,6 +6860,218 @@ function confineFood(o,v){
   v.x-=dx/d*vn;v.z-=dz/d*vn
  }
 }
+// Local, bite-sized collision hulls. Whole melons are exact spheres; each
+// smaller piece uses the same local length axis as its visible geometry.
+const foodContacts=(()=>{
+ const cells=new Map(),items=[],axis=new V(),zero=new V();
+ let shifted=false,swept=false;
+ function mark(o,x,z){
+  if(o.fromX===undefined){o.fromX=x;o.fromZ=z}
+ }
+ function hull(o){
+  if(o.r)return [[0,0,0,o.r]];
+  let stage=(o.food?.stages||portions)[o.bites];
+  if(stage.hull)return stage.hull;
+  let points=stage.hull=[];
+  if(o.kind==='slice'){
+   // Sample across the flat wedge too. A single ball makes a slice hover far
+   // from the side of a melon and leaves the pointed corners unprotected.
+   let half=.34*stage.fraction,rows=Math.ceil((2*half-.058)/.087);
+   for(let i=0;i<=rows;i++){
+    let y=mix(-half+.029,half-.029,i/rows);
+    let len=.374-.29*((y+.34-half)/.34)**2,n=max(1,Math.ceil((len-.088)/.087));
+    for(let j=0;j<=n;j++)points.push([mix(-.071,len-.159,j/n),y,0,.089])
+   }
+  }else{
+   for(let [y,r] of stage.contacts){
+    if(r<.004)continue;
+    let t=1-stage.fraction/2+y/(o.kind==='sweet'?.65:.5);
+    let x=o.kind==='sweet'?.073*sin(PI*t):0;
+    points.push([x,y,0,r+.018])
+   }
+  }
+  return points
+ }
+ function register(o){
+  if(o.state!=='loose'&&o.state!=='flying')return;
+  let b=o.contact||(o.contact={o,p:o.g.position,pads:[],limit:o.r||.46});
+  if(b.bites!==o.bites||!b.shape){b.bites=o.bites;b.shape=hull(o);b.dirty=true}
+  b.x0=o.fromX??b.p.x;b.z0=o.fromZ??b.p.z;o.fromX=o.fromZ=undefined;
+  b.pinX=b.pinZ=0;b.index=items.length;items.push(b);b.dirty=true
+ }
+ function pads(a){
+  if(a.dirty){
+   let i=0;
+   for(let s of a.shape){
+    let v=a.pads[i]||(a.pads[i]=new V());
+    v.set(s[0],s[1],s[2]).applyQuaternion(a.o.g.quaternion);
+    v.r=s[3];i++
+   }
+   a.pads.length=i;a.dirty=false
+  }
+  return a.pads
+ }
+ function index(){
+  cells.clear();
+  for(let a of items){
+   let id=a.cell=floor(a.p.x/1.65)*256+floor(a.p.z/1.65);
+   a.next=cells.get(id);cells.set(id,a)
+  }
+ }
+ function begin(){
+  items.length=0;shifted=false;
+  for(let o of wholeMelons)register(o);
+  for(let o of roots)register(o);
+  index()
+ }
+ function penetration(a,b,air){
+  let x=a.p.x-b.p.x,y=a.p.y-b.p.y,z=a.p.z-b.p.z;
+  let mx=0,mz=0;
+  if(swept&&!air){mx=x-a.x0+b.x0;mz=z-a.z0+b.z0}
+  let travel=mx*mx+mz*mz,reach=a.limit+b.limit+.016;
+  let sweep=travel>.0121;
+  if(x*x+y*y+z*z>=(sweep?(reach+sqrt(travel))**2:reach*reach))return 0;
+  let best=.00003,found=false;
+  let one=pads(a),two=pads(b);
+  for(let u of one)for(let v of two){
+   let dx=x+u.x-v.x,dy=y+u.y-v.y,dz=z+u.z-v.z;
+   let rr=(u.r+v.r+(a.o.r&&b.o.r?.004:.006))**2,d2=dx*dx+dz*dz;
+   // On slow frames a pair can cross between discrete poses. Resolve along
+   // the normal at the first intersection, preserving tangential motion.
+   if(sweep&&rr>dy*dy){
+    let t=(dx*mx+dz*mz)/travel;
+    if(t>0&&t<1){
+     let rx=dx-t*mx,rz=dz-t*mz,r=sqrt(rr-dy*dy);
+     let disc=r*r-rx*rx-rz*rz;
+     if(disc>0){
+      let k=min(1,t+sqrt(disc/travel)),sx=dx-k*mx,sz=dz-k*mz;
+      let len=hypot(sx,sz);
+      if(len>.0001&&sx*mx+sz*mz<0){
+       let h=r-(sx*dx+sz*dz)/len;
+       if(h>best){found=true;best=h;axis.set(sx/len,0,sz/len)}
+       continue
+      }
+     }
+    }
+   }
+   if(d2+dy*dy>=rr)continue;
+   // A grounded body resolves laterally along its support surface.
+   if(!air||b.o.state==='loose'&&dy<0){rr-=dy*dy;dy=0}
+   let d=sqrt(d2+dy*dy),h=sqrt(rr)-d;
+   if(h<=best)continue;
+   found=true;best=h;
+   let ax=x-mx,az=z-mz;
+   if(d>.00001&&(air&&dy>0||dx*ax+dz*az>=-1e-5))axis.set(dx/d,dy/d,dz/d);
+   else if(ax*ax+az*az>.00001)axis.set(ax,0,az).normalize();
+   else {let r=2.4*(a.index+b.index);axis.set(sin(r),0,cos(r))}
+  }
+  return found?best:0
+ }
+ function shift(a,delta){
+  if(!delta)return;
+  let o=a.o,p=a.p,x=p.x,z=p.z;
+  p.addScaledVector(axis,delta);
+  if(o.state==='flying'){
+   p.x=clamp(p.x,-149,149);p.z=clamp(p.z,-149,149);return
+  }
+  confineFood(o,o.slide);
+  if(o.r&&((p.x-x)*axis.x+(p.z-z)*axis.z)/delta<.5){let k=Math.sign(delta);a.pinX=axis.x*k;a.pinZ=axis.z*k}
+  if(x===p.x&&z===p.z)return;
+  groundRoll(o,p.x-x,p.z-z,0);
+  if(o.r)shifted=true;
+  a.dirty=true
+ }
+ function impulse(o,k){
+  if(!k)return;
+  let air=o.state==='flying',v=air?o.v:o.slide||(o.slide=new V());
+  v.addScaledVector(axis,k);
+  if(!air)v.setY(0).clampLength(0,7)
+ }
+ function pair(a,b,air){
+  let d=penetration(a,b,air);
+  if(!d)return false;
+  let u=a.o,v=b.o,flying=v.state==='flying';
+  let w=u.vine?0:u.r?.24:1,h=v.vine?0:v.r?.24:1;
+  if(w+h===0)return false;
+  // Pass an immovable contact upstream when a queue backs up against a vine.
+  if(!air&&u.r&&v.r){
+   if(w&&a.pinX*axis.x+a.pinZ*axis.z<-.94&&h)w=0;
+   if(h&&b.pinX*axis.x+b.pinZ*axis.z>.94&&w)h=0;
+   if(!h){a.pinX=axis.x;a.pinZ=axis.z}
+   if(!w){b.pinX=-axis.x;b.pinZ=-axis.z}
+  }
+  let speed=axis.dot(air?u.v:u.slide||zero)-axis.dot(flying?v.v:v.slide||zero);
+  if(speed<0){
+   let hit=-speed*(air?1.16:1.035)/(w+h*(air&&!flying?1-axis.y*axis.y:1));
+   impulse(u,hit*w);impulse(v,-hit*h)
+  }
+  if(air&&!flying){
+   shift(a,d);
+   // An apple landing dead centre tips off the curved surface, not a shelf.
+   if(axis.y>.94&&abs(u.v.y)<.4&&u.v.x*u.v.x+u.v.z*u.v.z<.09){
+    u.v.x+=axis.x<0?-.32:.32
+   }
+   return true
+  }
+  shift(a,d*w/(w+h));shift(b,-d*h/(w+h));return true
+ }
+ function visit(a,air=false){
+  let hit=false;
+  for(let i=-256;i<=256;i+=256)for(let j=-1;j<=1;j++){
+   for(let b=cells.get(a.cell+i+j);b;b=b.next){
+    if(air?(a===b||b.o.state!=='loose'&&b.o.state!=='flying'):(b.index<=a.index||b.o.state!=='loose'))continue;
+    if(pair(a,b,air))hit=true
+   }
+  }
+  return hit
+ }
+ function air(o){
+  let a=o.contact;
+  if(!a||items[a.index]!==a)return;
+  a.dirty=true;visit(a,true)
+ }
+ // Do not let a push detach a second fruit still tied to its own runner.
+ function guard(o,x,z,constrained=false){
+  let p=o.g.position;
+  for(let v of wholeMelons){
+   if(v===o||!v.vine)continue;
+   let q=v.g.position,r=o.r+v.r+.004;
+   let a=p.x-q.x,b=p.z-q.z,c=p.y-q.y;
+   if(a*a+b*b+c*c>=r*r-1e-7)continue;
+   let d=hypot(a,b);
+   if(constrained||d<1e-6){p.x=x;p.z=z;return}
+   let k=sqrt(r*r-c*c)/d-1;
+   p.x+=a*k;p.z+=b*k
+  }
+ }
+ function solve(dt){
+  // Refresh after flight, then resolve short chains of touching food.
+  for(let i=0;i<26;i++){
+   swept=i===0;index();let changed=false;
+   for(let a of items)if(a.o.state==='loose'&&visit(a))changed=true;
+   if(!changed)break
+  }
+  if(!shifted)return;
+  // Only correct the pig if a pile, tether or wall blocked the fruit.
+  function backOff(root,pig){
+   let p=root.position,x=p.x,z=p.z;
+   if(resolveMelons(p,root,p,0,dt,pig,true)){
+    if(pig)p.y=pigGround(p.x,p.z,root.scale.x);
+    else{
+     if(!airborne&&!onRock)p.y=height(p.x,p.z);
+     let dx=p.x-x,dz=p.z-z,d=dx*dx+dz*dz;
+     if(d>1e-10){
+      let into=clamp((runVelocity.x*dx+runVelocity.z*dz)/d,-1/max(.001,dt),0);
+      runVelocity.x-=into*dx;runVelocity.z-=into*dz
+     }
+    }
+   }
+  }
+  if(!hiding&&rollTime<0&&!bed.load)backOff(player);
+  for(let pig of herd)backOff(pig.root,pig)
+ }
+ return {begin,mark,guard,air,solve}
+})();
 function slideFood(o,dt){
  let v=o.slide;
  if(!v)return;
@@ -6773,6 +7081,7 @@ function slideFood(o,dt){
  }
  let g=o.g,p=g.position,x=p.x,z=p.z;
  p.x+=v.x*dt;p.z+=v.z*dt;
+ foodContacts.mark(o,x,z);
  confineFood(o,v);
  groundRoll(o,p.x-x,p.z-z,dt);
  let r=roundRadius(o);
@@ -6899,6 +7208,7 @@ function carrotStep(o,h){
  if(abs(p.z)>149){p.z=clamp(p.z,-149,149);v.z*=-.25}
  let angular=spin.length();
  if(angular>.0001)q.premultiply(deltaQ.setFromAxisAngle(unitSpin.copy(spin).divideScalar(angular),angular*h)).normalize();
+ foodContacts.air(o);
  axisY.copy(upAxis).applyQuaternion(q);
  // A tapered collision hull tests the tip, shaft, and shoulders independently.
  let depth=-Infinity,offset=0,gx=0,gz=0;
@@ -7007,8 +7317,8 @@ function view(dt=.016){
  let f=hiding?.focus||0,azimuth=yaw,elevation=pitch;
  if(f){
   // Frame the emerging snout while keeping the user's orbit and zoom intact.
-  let h=hiding,forward=h.d-h.pile.r-.31;
-  anchor.x-=h.u*forward*f;anchor.z-=h.v*forward*f;anchor.y+=.44*f;
+  let h=hiding,forward=h.d-h.pile.r-.31-h.showBack;
+  anchor.x-=h.u*forward*f;anchor.z-=h.v*forward*f;anchor.y+=(.44+.11*h.showBack)*f;
   azimuth+=f*(h.pan+h.orbit);elevation=clamp(elevation+f*h.tilt,-.39,1.34)
  }
  let offset=new V(sin(azimuth)*cos(elevation),sin(elevation),cos(azimuth)*cos(elevation));
@@ -7016,7 +7326,7 @@ function view(dt=.016){
  if(f){
   // Fit the face in narrow viewports without making it tiny in landscape.
   let fit=.36+.63*innerHeight/(innerWidth*Math.tan(camera.fov*PI/360));
-  len=mix(len,max(fit,touch?2.08:2.58),f)
+  len=mix(len,max(fit,touch?2.08+.7*hiding.showBack:2.58+.41*hiding.showBack),f)
  }
  cameraArm=min(len,mix(cameraArm,len,1-Math.exp(-8*dt)));
  camera.position.copy(anchor).addScaledVector(offset,cameraArm);
@@ -7239,6 +7549,7 @@ window.addEventListener('keydown',e=>{
  if(e.code==='ControlLeft'){if(!e.repeat)crouch.press(e.code);return}
  if(crouch.keyboard&&e.ctrlKey&&/^Key[WASDERQGB]$/.test(e.code))e.preventDefault();
  if(hiding){
+  if(/^Digit[1-4]$/.test(e.code)&&!e.repeat&&!e.ctrlKey&&!e.altKey){wardrobe.jumpTo(+e.code[5]-1);return}
   if(['KeyA','KeyD','KeyE','Space','ArrowLeft','ArrowRight','Escape'].includes(e.code)){
    e.preventDefault();
    if(e.repeat)return;
@@ -7419,12 +7730,14 @@ function move(dt){
  }
  if(!airborne)p.y=floorY;
  springBed(p,contactTime,hitSpeed);
+ let squash=landing.step(0,dt,.09);
+ vineDrag.setScalar(0);
  if(rollTime<0&&!bed.load&&resolveMelons(p,player,previousPosition,travel,dt)){
   ground=height(p.x,p.z);
   if(!airborne)p.y=max(ground,support)
  }
  // Remove velocity into a blocking surface but retain tangential movement.
- let pushX=p.x-intendedX,pushZ=p.z-intendedZ,penalty=pushX*pushX+pushZ*pushZ;
+ let pushX=p.x-intendedX+vineDrag.x,pushZ=p.z-intendedZ+vineDrag.z,penalty=pushX*pushX+pushZ*pushZ;
  if(penalty>1e-10){
   let inward=min(0,(pushX*runVelocity.x+pushZ*runVelocity.z)/penalty);
   runVelocity.x-=pushX*inward;runVelocity.z-=pushZ*inward
@@ -7433,7 +7746,6 @@ function move(dt){
  groundGap=p.y-ground;
  blob.position.y=.019-groundGap;soft.opacity=1/(1+2.5*groundGap);
  airPose=mix(airPose,airborne?1:0,1-Math.exp(-18*dt));
- let squash=landing.step(0,dt,.09);
  let travelled=hypot(p.x-previousPosition.x,p.z-previousPosition.z);
  let actualSpeed=travelled/max(dt,.001);
  let stepping=moving||(!bed.load&&runVelocity.lengthSq()>.001);
@@ -7561,22 +7873,110 @@ hide.material=hide.material.clone();
 hide.material.onBeforeCompile=shader=>{
  peach.onBeforeCompile(shader);
  shader.uniforms.look=lookUniform;
- shader.vertexShader='attribute vec3 coatEdge; attribute float split; varying float vSplit; varying vec3 vCoat;\n'+shader.vertexShader.replace(
-  '#include <color_vertex>','#include <color_vertex>\nvCoat=coatEdge;vSplit=split;');
- shader.fragmentShader='uniform float look; varying float vSplit; varying vec3 vCoat;\n'+shader.fragmentShader.replace('#include <color_fragment>',`
+ shader.uniforms.outfitTint=outfitTint;
+ shader.uniforms.pulseTime=uniforms.clock;
+ shader.vertexShader='attribute vec3 coatEdge, patternRest; attribute float split; varying float vSplit; varying vec3 vCoat, vPig;\n'+shader.vertexShader.replace(
+  '#include <color_vertex>','#include <color_vertex>\nvCoat=coatEdge; vSplit=split; vPig=patternRest;');
+ shader.fragmentShader=`uniform float look, pulseTime; uniform vec3 outfitTint;
+ varying float vSplit; varying vec3 vCoat, vPig;
+ // The streak has a sharp core inside a broader band of violet light.
+ float bolt(float x,float y,float age){
+  float f=x+.025*sin(3.*age+5.*x);
+  float notch=abs(fract(f*1.8+.22)-.5)*2.;
+  float d=abs(y-.16*notch-.032*sin(9.*f-age));
+  float w=clamp(fwidth(d),.002,.022);
+  return (.16*exp(-d*13.)+.48*exp(-d*44.)+.6*(1.-smoothstep(.005,.011+w,d)))
+        *(.73+.27*cos(4.1*x+age*3.5));
+ }
+ `+shader.fragmentShader.replace('#include <color_fragment>',`
   vec2 width=clamp(.72*fwidth(vCoat.xy),vec2(.008,.028),vec2(.078,.098));
   vec2 cover=smoothstep(-width,width,vCoat.xy);
+  float clean=1.-max(cover.x,cover.y);
   float seam=max(.001,fwidth(vSplit)*.64);
-  vec3 base=diffuseColor.rgb;
+  vec3 p=vPig, base=outfitTint;
   if(look==1.)base=vec3(.03,.028,.041);
   if(look==2.)base=mix(vec3(1.,.94,.84),vec3(.03,.028,.041),smoothstep(-seam,seam,vSplit));
+  if(look==8.)base=mix(vec3(1.,.09,.34),base,smoothstep(-.669,-.659,p.y));
+  if(look==14.)base=mix(vec3(1.,.36,.32),base,smoothstep(-.67,-.65,p.y));
+  if(look==21.)base=mix(vec3(.68,.066,.43),vec3(1.,.468,.396),smoothstep(-.62,.31,p.y+.35*p.z));
   vec3 skin=mix(vColor.rgb*base,diffuseColor.rgb*vec3(.54,.416,.248)*vCoat.z,cover.y);
   diffuseColor.rgb=mix(skin,diffuseColor.rgb*vec3(.177,.097,.051)*vCoat.z,cover.x);
  `).replace('#include <roughnessmap_fragment>',`
   #include <roughnessmap_fragment>
   roughnessFactor=mix(roughnessFactor,.395,cover.x);
+ `).replace('#include <metalnessmap_fragment>',`
+  #include <metalnessmap_fragment>
+  metalnessFactor*=clean;
+ `).replace('#include <normal_fragment_begin>',`
+  #include <normal_fragment_begin>
+  if(look==20.)normal=normalize(cross(dFdx(-vViewPosition),dFdy(-vViewPosition)));
+ `).replace('#include <opaque_fragment>',`
+  if(look>=17.){
+   vec3 eyeDir=normalize(vViewPosition);
+   float nv=clamp(dot(normal,eyeDir),0.,1.);
+   vec3 sheen=reflect(-eyeDir,normal);
+   float rim=1.-nv;
+   float keyLight=max(0.,dot(sheen,vec3(-.55,.68,.483)));
+   float softBox=pow(keyLight,14.);
+   float glint=pow(keyLight,105.);
+   float bounce=pow(max(0.,dot(sheen,vec3(.872,.44,.213))),24.);
+   float lit=clean*min(1.,.085+length(outgoingLight)*2.6);
+   vec3 gleam=vec3(.0);
+   if(look==17.){
+    // A darker silver core with a narrow light source and restrained pink/blue overtone.
+    float band=smoothstep(-.18,.2,sheen.y+.08*sheen.x);
+    vec3 nacre=mix(vec3(.92,.90,.83),vec3(.73,.71,.80),band);
+    nacre+=vec3(.085,-.014,.021)*sin(4.*nv-1.75*sheen.x+.33*p.z);
+    nacre+=vec3(.015,.073,.082)*sin(3.6*sheen.x+2.2*nv+.53*sheen.y);
+    outgoingLight*=mix(vec3(1.),nacre*.84,clean);
+    float shell=pow(rim,1.32);
+    gleam=vec3(.16,.19,.24)*shell+vec3(.31,.31,.35)*softBox
+      +vec3(1.,.94,.92)*(.85*glint+.24*bounce)
+      +vec3(.048,.045,.04)*(1.-band);
+
+   }else if(look==18.){
+    gleam=vec3(.36,.19,.135)*(.14*rim+softBox*.43)+vec3(.30,.20,.16)*(glint+.16*bounce);
+   }else if(look==19.){
+    float sweep=exp(-5.*abs(sheen.y+.24+.14*sheen.x));
+    gleam=vec3(1.,.53,.065)*(.20*rim+.36*softBox+.11*sweep+.12*bounce)
+          +vec3(1.,.86,.61)*glint*.72;
+   }else if(look==20.){
+    // Off-axis pavilion reflections break up the transmitted light into
+    // smaller flashes inside the broad exterior planes.
+    vec3 ray=refract(-eyeDir,normal,.62);
+    vec3 cut=normalize(ray-normal*.67);
+    float stripes=sin(11.*cut.x+6.2*cut.z-3.*cut.y);
+    float pavilion=cos(13.*cut.y-4.9*cut.z+3.4*cut.x);
+    float depth=smoothstep(-.79,.3,pavilion*.49+stripes*.46+.19*sheen.y);
+    vec3 crystal=mix(vec3(.43,.006,.063),vec3(1.,.123,.338),depth);
+    crystal=mix(crystal,vec3(1.,.43,.61),.72*smoothstep(.57,.92,stripes*pavilion));
+    float key=smoothstep(.27,.39,sheen.y+.26*sheen.x);
+    float daylight=clamp(.075+1.09*sqrt(length(outgoingLight)),.18,1.);
+    float sparkle=pow(max(0.,dot(sheen,vec3(.14,.872,.465))),14.);
+    // A few sharply lit facets reflect the sky. Keep the dark facets between them.
+    float flash=smoothstep(.90,.99,cos(9.1*cut.x-12.8*cut.y+6.7*cut.z))*
+      smoothstep(-.24,.7,pavilion+.4*sheen.y);
+    vec3 glow=vec3(.78,.54,.59)*(softBox+.77*bounce+.74*sparkle)
+       +vec3(.78,.58,.71)*flash+vec3(.49,.29,.45)*smoothstep(.91,.99,stripes)*depth;
+    vec3 reflected=crystal*(.67+.26*key+.32*rim)+glow+vec3(.31,.19,.24)*rim*rim;
+    outgoingLight=mix(outgoingLight,mix(outgoingLight,reflected*daylight,.84),clean);
+
+   }else if(look==21.){
+    float t=pulseTime;
+    float line=bolt(p.z,p.y+p.z*.38-.073,t)+bolt(p.z+.12,p.y-p.z*.27+.29,t+1.8);
+    line*=smoothstep(.15,.49,abs(p.x))*(1.-smoothstep(.47,.84,p.z));
+    float flow=.5+.5*sin(8.*p.z+5.*p.y+4.*t);
+    float halo=smoothstep(.24,.93,rim);
+    outgoingLight+=clean*(vec3(.49,.035,1.2)*(.85*halo+.16*flow)
+       +vec3(1.15,.38,1.65)*line+vec3(.9,.83,1.)*(max(0.,line-.66)*1.7+rim*rim*.46));
+   }
+   outgoingLight+=gleam*lit;
+  }
+  #include <opaque_fragment>
  `)
 };
+// Keep the painted panels still on the animated mesh, even during a turn.
+skinGeo.setAttribute('patternRest',new T.BufferAttribute(rest,3));
 
 // Choose a clear straight walk around scenery and tethered melons.
 const yard={x:0,z:-1.9,radius:17};
@@ -8095,37 +8495,589 @@ const previewEyes=eyes.map((eye,i)=>{
  half.position.z=.013;half.scale.set(.057,.063,.033);
  half.castShadow=false;holder.visible=false;return holder
 });
-// Change only the player's material bindings, after the herd has been cloned.
-const wardrobe=(()=>{
- const names=['粉猪','小黑猪','黑白猪','土猪','脏猪'];
- const dots=names.map(()=> $('skinDots').appendChild(document.createElement('i')));
- const charcoal=peach.clone(),ivory=peach.clone(),bright=ink.clone(),trim=pink.clone();
- charcoal.color.set(0x302e39);ivory.color.set(0xfff8ec);bright.color.set(0xfff5db);trim.color.set(0x928e99);
- for(let m of [charcoal,ivory,trim])m.onBeforeCompile=peach.onBeforeCompile;
- function paint(index){
-  coat.setLook(index);
+function dressTwo(id,head,back){
+ const low=new T.SphereGeometry(1,18,12);
+ const oval=(g,m,x,y,z,a,b,c)=>ball(g,m,x,y,z,a,b,c,low);
+ const lacquer=(color,roughness=.48)=>new T.MeshStandardMaterial({color,roughness});
+ // Each section is a continuous ring, including the closing edge.
+ function rings(n,m,point){
+  let pos=[],idx=[];
+  for(let j=0;j<=m;j++)for(let i=0;i<n;i++){
+   let k=j*n+i,l=j*n+(i+1)%n;
+   pos.push(...point(i*tau/n,j/m,j));
+   if(j<m)idx.push(k,k+n,l,l,k+n,l+n)
+  }
+  let geo=new T.BufferGeometry();
+  geo.setAttribute('position',new T.Float32BufferAttribute(pos,3));geo.setIndex(idx);geo.computeVertexNormals();return geo
+ }
+ function arc(g,mat,pts,r,n=12){
+  const path=new T.CatmullRomCurve3(pts.map(v=>new V(...v)));
+  return mesh(g,new T.TubeGeometry(path,n,r,8,false),mat)
+ }
+ if(id===5){
+  const acetate=lacquer(0x211d29,.29),shade=lacquer(0x151625,.35),glint=matte(0x666987);
+  // Upswept frames with tinted inset lenses and folded sides.
+  let lens=new T.Shape();
+  lens.moveTo(-.16,.084);lens.bezierCurveTo(-.06,.106,.075,.111,.169,.093);
+  lens.quadraticCurveTo(.186,.088,.18,.055);lens.lineTo(.16,-.038);
+  lens.bezierCurveTo(.136,-.153,-.094,-.148,-.134,-.05);
+  lens.quadraticCurveTo(-.177,.064,-.16,.084);
+  const frame=new T.ExtrudeGeometry(lens,{depth:.025,bevelSize:.009,bevelThickness:.009,bevelSegments:3,curveSegments:8});
+  const lensGeo=new T.ExtrudeGeometry(lens,{depth:.009,bevelSize:.005,bevelThickness:.004,bevelSegments:2,curveSegments:8});
+  for(let s of [-1,1]){
+   let a=group(head,s*.212,.018,.987);
+   a.rotation.y=.31*s;a.scale.x=s;
+   mesh(a,frame,acetate);
+   mesh(a,lensGeo,shade,0,-.005,.031).scale.set(.875,.804,1);
+   for(let i=0;i<2;i++)oval(a,glint,.043+i*.038,.014+i*.01,.046,i?.006:.012,i?.04:.055,.002).rotation.z=-.58;
+   arc(head,acetate,[[s*.344,.082,.961],[s*.402,.086,.896],[s*.456,.099,.789],[s*.492,.148,.649],[s*.463,.199,.58]],.019);
+   oval(a,0xaaa8b8,.153,.067,.037,.011,.008,.004)
+  }
+  arc(head,acetate,[[-.096,.059,1.036],[0,.068,1.057],[.096,.059,1.036]],.022);
+  return
+ }
+ if(id===6){
+  const soft=matte(0xfff8e4),white=matte(0xfffcf3),beard=group(head,0,-.211,1.003);
+  for(let i=-2;i<=2;i++){
+   let s=abs(i),len=.358-.068*s;
+   mesh(beard,rings(14,14,(a,t)=>{
+    let w=.071*(.04+.96*sin(t*2.57)**.74);
+    return [i*(.055+.018*t)+w*cos(a),-.024-len*(1-t),-.086+.093*t+.031*cos(5*t)-.095*t**5+w*.76*sin(a)]
+   }),s===1?soft:white)
+  }
+  for(let s of [-1,1]){
+   let g=group(beard);g.scale.x=s;
+   mesh(g,rings(16,20,(a,t)=>{
+    let w=(.005+.076*sin(t*PI)**.64)*(1.26-t);
+    return [.304*t-.02,-.051-.057*sin(PI*t*.95)+w*cos(a),.075-.043*t-w*.82*sin(a)]
+   }),white)
+  }
+  return (t,dt,busy)=>{beard.rotation.x=.04*sin(t*3)+(busy?.45:0)}
+ }
+ if(id===7){
+  const rose=lacquer(0xe63944),shade=lacquer(0xba1d39),light=lacquer(0xf45156);
+  let bow=group(head,0,.487,.717);bow.rotation.x=-.48;bow.rotation.z=-.11;
+  for(let s of [-1,1]){
+   let wing=group(bow);wing.scale.x=s;
+   mesh(wing,rings(22,20,(a,t)=>{
+    let f=(1-Math.pow(2*t-1,6))**.5,r=(.065+.091*t)*f;
+    return [.025+t*.235,r*cos(a)+.018*t,-.017*t-r*.58*sin(a)*(1-.48*(1-t)*Math.exp(-(cos(a)**2)/.15))]
+   }),rose);
+   oval(wing,shade,.105,.004,.038,.051,.008,.008)
+  }
+  oval(bow,light,0,0,.023,.071,.083,.069);
+  let flower=group(head,0,-.274,1.028),stem=matte(0x54823f);
+  arc(flower,stem,[[-.334,-.033,-.069],[-.158,-.024,-.015],[0,-.015,-.061],[.11,0,-.018],[.226,.042,-.001],[.338,.073,-.027]],.011);
+  for(let s of [-1,1]){
+   let leaf=oval(flower,0x73a543,s<0?.174:.203,s<0?-.056:.092,0,.041,.089,.015);
+   leaf.rotation.z=s<0?.64:-.38
+  }
+  let bud=group(flower,.368,.074,-.015);bud.rotation.y=.98;bud.rotation.x=1.32;
+  oval(bud,stem,0,-.064,0,.072,.041,.072);
+  oval(bud,shade,0,.007,0,.056,.081,.056);
+  // Overlapping cup-shaped petals unfurl around a tight spiral.
+  for(let j=0;j<10;j++){
+   let angle=.83+j*2.4,f=j/9;
+   mesh(bud,rings(20,9,(a,t)=>{
+    let u=cos(a),b=angle+u*(2.03-f*.93)*(.5+.5*t);
+    let r=(.018+.079*f)*(.49+.5*t+.16*sin(t*PI))+.008*sin(a)*sqrt(sin(t*PI))+.009*u;
+    return [cos(b)*r,-.068+t*(.193-.064*f-.038*u*u)+.006*u,sin(b)*r]
+   }),j%3?rose:light)
+  }
+  return (t,dt,busy)=>{flower.visible=!busy;flower.rotation.z=.018*sin(3.4*t)}
+ }
+ if(id===8){
+  let hardhat=group(head,0,.447,.463);hardhat.rotation.x=.133;
+  let shell=lacquer(0xffca14,.46),rim=lacquer(0xffdb35,.41);
+  // Rounded crown, rolled brim and three reinforcing ribs.
+  mesh(hardhat,rings(42,16,(a,t)=>{
+   let r=cos(t*PI/2);
+   return [.501*cos(a)*r,.377*sin(t*PI/2),.411*sin(a)*r]
+  }),shell);
+  let brim=mesh(hardhat,new T.SphereGeometry(1,40,16),rim,0,.004,.061);brim.scale.set(.566,.039,.519);
+  let ring=new T.TorusGeometry(.498,.018,8,42);
+  let belt=mesh(hardhat,ring,shell,0,.055,0);belt.rotation.x=PI/2;belt.scale.y=.827;
+  for(let i=-1;i<=1;i++){
+   let f=sqrt(1-(.43*i)**2);
+   let rib=mesh(hardhat,rings(14,22,(a,t)=>{
+    let p=(t-.5)*2.89;
+    let r=.022*sin(a);
+    return [i*.215+(.021+(i===0?.038:0))*cos(a),(.377*f+r)*cos(p),(.411*f+r)*sin(p)]
+   }),rim);rib.material.side=T.DoubleSide
+  }
+  return
+ }
+ if(id===9){
+  const vanilla=matte(0xfff2d8),cone=group(head,.012,.547,.473);
+  cone.rotation.z=-.33;cone.rotation.x=-.14;
+  // The cream follows the curved forehead. Several drips extend down the brow.
+  let sauce=rings(88,17,(a,t,j)=>{
+   let x=sin(a),z=cos(a);
+   let drip=(theta,w)=>Math.exp(-((1-cos(a-theta))/w));
+   let radius=.545+.165*z+.412*drip(.27,.009)+.31*drip(-.332,.012)+.227*drip(2.47,.018)+.14*drip(-2.27,.023)+.052*sin(a*7);
+   radius*=1-.30*(drip(1.07,.104)+drip(-1.07,.104));
+   let phi=radius*(j<3?1:j===3?.986:1-(j-3)/14),dx=x*sin(phi),dy=cos(phi),dz=z*sin(phi);
+   let lo=.1,hi=.92;
+   for(let i=0;i<13;i++){
+    let r=(lo+hi)*.5;
+    if(skin(dx*r,dy*r-.046,.492+dz*r)>0)hi=r;else lo=r
+   }
+   let r=lo+(j<4?[-.02,.011,.029,.036][j]:.036+.08*t*t);
+   return [dx*r,dy*r-.046,.492+dz*r]
+  });
+  mesh(head,sauce,vanilla);vanilla.side=T.DoubleSide;
+  oval(head,vanilla,.114,.09,faceZ(.114,.09),.026,.036,.025);
+  const waffle=lacquer(0xe08c3b,.78),honey=lacquer(0xffb75e,.69);
+  mesh(cone,new T.CylinderGeometry(.014,.226,.431,34),waffle,0,.196,0);
+  oval(cone,honey,0,.41,0,.014,.01,.014);
+  for(let h of [0,.038])mesh(cone,new T.TorusGeometry(.219-h*.492,.013,8,36),honey,0,h,0).rotation.x=PI/2;
+  const grid=[],faces=[];
+  for(let s of [-1,1])for(let i=0;i<11;i++){
+   let offset=grid.length/3;
+   const seam=rings(6,18,(a,t)=>{
+    let p=t*2.62*s+i*tau/11,y=.023+t*.358+.006*cos(a),r=.2164-.492*y+.007*sin(a);
+    return [cos(p)*r,y,sin(p)*r]
+   });
+   grid.push(...seam.attributes.position.array);
+   for(let q of seam.index.array)faces.push(q+offset);
+   seam.dispose()
+  }
+  const lattice=new T.BufferGeometry();
+  lattice.setAttribute('position',new T.Float32BufferAttribute(grid,3));lattice.setIndex(faces);lattice.computeVertexNormals();
+  mesh(cone,lattice,honey);honey.side=T.DoubleSide
+ }
+}
+
+// Small fitted ornaments. Each group is local to the head or to the rolling torso.
+function dressThree(id,head,back){
+ const sides=[-1,1],oval=new T.SphereGeometry(1,18,12);
+ const bead=(p,m,x,y,z,w,h=w,d=w)=>ball(p,m,x,y,z,w,h,d,oval);
+ function enamel(c,glow=0){
+  return new T.MeshStandardMaterial({color:c,roughness:.46,emissive:c,emissiveIntensity:glow})
+ }
+ function slab(p,m,shape,half,bevel){
+  let geo=new T.ExtrudeGeometry(shape,{depth:2*half,bevelSize:bevel,bevelThickness:bevel,bevelSegments:3,curveSegments:7});
+  return mesh(p,geo.translate(0,0,-half),m)
+ }
+ function arc(p,m,pts,r,tip=r){
+  let spine=new T.CatmullRomCurve3(pts.map(v=>new V(...v)));
+  let tube=new T.TubeGeometry(spine,16,abs(r),10,false);
+  if(tip!==r){
+   let a=tube.attributes.position,q=new V();
+   for(let j=0;j<=16;j++){
+    let u=j/16,v=spine.getPointAt(u);
+    for(let k=j*11;k<j*11+11;k++){
+     q.fromBufferAttribute(a,k).lerp(v,1-mix(r,tip,u)/r);
+     a.setXYZ(k,q.x,q.y,q.z)
+    }
+   }
+  }
+  return mesh(p,tube,m)
+ }
+ // Project local contact points onto the downward axis during a roll.
+ function pressed(x,y){
+  if(rollTime<0)return 0;
+  return T.MathUtils.smoothstep(-x*sin(body.rotation.z)-y*cos(body.rotation.z),.15,.53)
+ }
+ if(id===10||id===11){
+  const angel=id===11,roots=[],horns=[],edge=enamel(angel?0xffca37:0x241b36,angel?.27:0);
+  const fill=enamel(angel?0xfff8df:0x493252,angel?.2:0);
+  let halo;
+  if(angel){
+   halo=group(head,0,.695,.52);
+   halo.rotation.x=1.38;
+   const rim=mesh(halo,new T.TorusGeometry(.353,.029,10,44),edge);
+   const glow=mesh(halo,new T.TorusGeometry(.298,.012,8,40),enamel(0xfff4a5,.55));
+   rim.castShadow=glow.castShadow=false
+  }
+  for(let s of sides){
+   // Sweep outward and back, exposing both the feather layers and the webbing.
+   let wing=group(back,s*.382,.309,-.188);roots.push(wing);
+   wing.scale.x=s;wing.rotation.y=s*.82;
+   if(angel){
+    let arcWing=new T.Shape();
+    arcWing.moveTo(-.045,-.048);
+    arcWing.bezierCurveTo(.004,.264,.343,.407,.528,.254);
+    arcWing.quadraticCurveTo(.553,.212,.422,.166);
+    arcWing.quadraticCurveTo(.519,.119,.337,.064);
+    arcWing.quadraticCurveTo(.368,-.055,.11,-.04);
+    arcWing.quadraticCurveTo(.044,-.045,-.045,-.048);
+    slab(wing,edge,arcWing,.012,.016);
+    for(let j=0;j<3;j++){
+     let plum=bead(wing,fill,.301-.051*j,.208-.081*j,0,.229-.024*j,.073,.057);
+     plum.rotation.z=.164+.016*j
+    }
+    bead(wing,fill,.099,.08,0,.134,.107,.082).rotation.z=.86
+   }else{
+    let horn=group(head,s*.159,.447,.586);horns.push(horn);
+    arc(horn,edge,[[0,0,0],[s*.026,.092,-.027],[s*.03,.184,.018],[s*.018,.22,.057]],.079,.004);
+    bead(horn,edge,s*.018,.22,.057,.005);
+    let web=new T.Shape();
+    web.moveTo(-.045,-.041);
+    web.bezierCurveTo(.091,.164,.104,.358,.266,.357);
+    web.quadraticCurveTo(.471,.309,.59,.061);
+    web.quadraticCurveTo(.411,.143,.356,-.021);
+    web.quadraticCurveTo(.19,.103,.141,-.079);
+    web.quadraticCurveTo(.084,-.02,-.045,-.041);
+    slab(wing,fill,web,.012,.011);
+    arc(wing,edge,[[-.045,-.041,0],[.118,.217,0],[.247,.356,0],[.427,.28,0],[.596,.054,0]],.033,.011);
+    for(let side of sides){
+     let rib=group(wing,0,0,side*.021);
+     arc(rib,edge,[[.249,.352,0],[.29,.207,0],[.356,-.027,0]],.019,.007);
+     arc(rib,edge,[[.249,.352,0],[.154,.18,0],[.142,-.082,0]],.019,.007)
+    }
+    bead(wing,edge,.249,.352,0,.038)
+   }
+  }
+  return t=>{
+   let lift=(angel?.145:.091)*sin(t*(angel?3.7:4.6))+.076*stride*sin(phase*2)+.2*airPose;
+   for(let i=0;i<2;i++){
+    let s=sides[i],wing=roots[i],fold=pressed(s*.56,.46);
+    wing.position.set(s*(.382-.067*fold),.309-.05*fold,-.188);
+    wing.rotation.y=s*(.82+.51*fold);
+    wing.rotation.z=s*(lift-.51*fold);
+    wing.scale.set(s*(1-.59*fold),1-.74*fold,1);
+    if(!angel){
+     let tuck=pressed(s*.2,.65);
+     horns[i].rotation.x=-.94*tuck;
+     horns[i].position.y=.447-.11*tuck;
+     horns[i].scale.y=1-.54*tuck
+    }
+   }
+   if(halo){
+    let tuck=pressed(0,.74);
+    halo.position.set(0,.71+.021*sin(3*t)-.317*tuck,.52+.174*tuck);
+    halo.scale.setScalar(1-.38*tuck)
+   }
+  }
+ }
+ if(id===12||id===14){
+  const cat=id===14,trim=enamel(cat?0x4a3556:0xe28b17),satin=enamel(0xf34c89);
+  function star(p){
+   let shape=new T.Shape();
+   for(let k=0;k<10;k++){
+    let r=k%2?.083:.135,a=k*PI/5;
+    shape[k?'lineTo':'moveTo'](r*sin(a),r*cos(a))
+   }
+   shape.closePath();
+   slab(p,trim,shape,.015,.013);
+   let inset=slab(p,enamel(0xffe476,.33),shape,.036,.01);
+   inset.scale.set(.837,.837,1);
+   bead(p,enamel(0xfff5c7,.3),-.018,.019,.046,.02,.016,.009)
+  }
+  if(cat){
+   const whisker=enamel(0xfffaf1,.18);
+   let cheeks=group(head);
+   for(let s of sides)for(let i=-1;i<=1;i++){
+    let z=faceZ(.246,-.13+i*.041);
+    arc(cheeks,whisker,[[s*.235,-.13+i*.041,z-.01],[s*.381,-.13+i*.068,z-.019],[s*(.54-.022*abs(i)),-.13+i*.123,z-.073]],.013,.003)
+   }
+   const wand=group(head,.008,-.287,.975);
+   arc(wand,trim,[[0,0,0],[.185,-.037,.065],[.416,-.038,.081]],.017);
+   bead(wand,satin,.232,-.039,.067,.027);
+   let topper=group(wand,.505,-.042,.083);
+   topper.rotation.y=.44;topper.rotation.z=-.21;
+   star(topper);
+   return (t,dt,busy)=>{
+    cheeks.scale.x=1-.12*max(pressed(.53,-.21),pressed(-.53,-.21));
+    wand.visible=!busy;
+    wand.rotation.z=.06*sin(3.63*t)+.076*stride*sin(phase);
+    wand.scale.setScalar((1-.44*pressed(.48,-.33))*(1-.14*(hiding?.focus||0)))
+   }
+  }
+  const band=group(back,0,-.011,.06);
+  let sash=mesh(band,new T.TorusGeometry(.565,.043,12,56),satin);
+  sash.scale.set(1.01,1,1.25);
+  let tie=group(band,0,.596,0);
+  for(let s of sides){
+   arc(tie,satin,[[0,.035,0],[s*.105,.17,-.017],[s*.244,.156,-.04],[s*.251,.057,.004],[s*.127,.022,.026],[0,.029,0]],.034);
+   let end=bead(tie,satin,s*.148,-.037,.077,.184,.029,.046);
+   end.rotation.z=-s*.296;end.rotation.y=-s*.44
+  }
+  bead(tie,enamel(0xff89b1),0,.041,.033,.074,.062,.076);
+  const wand=group(band,.583,0,0);
+  arc(wand,trim,[[0,-.279,-.125],[0,0,0],[.047,.274,.121]],.018);
+  bead(wand,enamel(0xff87b0),.002,0,0,.045,.064,.072);
+  bead(wand,trim,0,-.279,-.125,.024);
+  let topper=group(wand,.066,.348,.15);
+  topper.rotation.y=.96;topper.rotation.z=-.31;
+  star(topper);
+  return t=>{
+   wand.rotation.x=.07*sin(t*3.5)+stride*.104*sin(phase);
+   let tuck=pressed(0,.75),lean=max(pressed(.69,.36),pressed(.58,-.29));
+   let flatten=rollTime<0?0:T.MathUtils.smoothstep(abs(body.rotation.z),.18,1.2);
+   sash.rotation.z=rollTime<0?0:-body.rotation.z;
+   sash.scale.y=1-.2*flatten;
+   wand.position.x=.583-.169*lean;
+   wand.position.y=-.191*pressed(.6,.47);
+   wand.rotation.z=.15*lean;
+   tie.rotation.x=.075*sin(t*2.9)+stride*.119*sin(phase*2)-.83*tuck;
+   tie.position.y=.596-.223*tuck;
+   tie.scale.x=1-.48*tuck;
+   tie.scale.y=1-.64*tuck
+  }
+ }
+ if(id===13||id===15){
+  const dino=id===15,rim=enamel(dino?0xe75487:0x164634),inset=enamel(dino?0xff95b0:0x81c399);
+  // Keep the forehead piece on the head, and plant each plate on the back's contour.
+  let horn=group(head,0,.355,.768);
+  arc(horn,rim,[[0,0,0],[0,.12,.051],[0,.236,.048]],.093,.009);
+  bead(horn,rim,0,.236,.048,.011);
+  horn.scale.setScalar(dino?.76:1.03);
+  let spine=group(back);
+  let contour=[[.347,.516,.099],[.191,.531,.14],[.018,.537,.163],[-.16,.534,.158],[-.336,.52,.134],[-.49,.481,.093],[-.615,.442,.064]];
+  if(dino){
+   for(let [z,y,r] of contour)bead(spine,rim,0,y,z,r*.395,r*1.34,r*.786)
+  }else{
+   const tooth=new T.Shape();
+   tooth.moveTo(-.09,0);tooth.lineTo(-.005,.166);
+   tooth.quadraticCurveTo(.001,.177,.008,.166);
+   tooth.lineTo(.09,0);tooth.closePath();
+   for(let [z,y,r] of contour){
+    let plate=group(spine,0,y-.015,z);plate.rotation.y=PI*.5;
+    plate.scale.set(1,r*6.82,1);
+    slab(plate,rim,tooth,.014,.011);
+    let jewel=slab(plate,inset,tooth,.026,.005);jewel.scale.set(.64,.75,1)
+   }
+  }
+  return ()=>{
+   let tuck=pressed(0,.64);
+   spine.rotation.y=bend*.238;
+   spine.scale.y=1-.364*tuck;
+   horn.rotation.x=-1.09*tuck;
+   horn.position.y=.355-.036*tuck
+  }
+ }
+}
+
+function dressKitty(head,back){
+ const earsOut=[];
+ // A closed cup with a peach back and softly raised pink rim.
+ const loop=new T.CatmullRomCurve3([
+  [.171,-.098],[.177,.05],[.139,.2],[.085,.319],[.048,.345],[.008,.328],
+  [-.107,.2],[-.186,.053],[-.19,-.053],[-.091,-.084],[.034,-.097]
+ ].map(([x,y])=>new V(x,y,0)),true);
+ const profile=[
+  [0,-.102,0xffbfa3],[.55,-.085,0xffbfa3],[.84,-.049,0xffbfa3],
+  [.976,-.004,0xffbfa3],[1,.025,0xffae99],[.985,.057,0xf1548c],
+  [.93,.079,0xf75991],[.837,.083,0xf86497],[.771,.069,0xf36191],
+  [.743,.053,0xffb79f],[.597,.041,0xffc3ab],[.28,.033,0xffbea8],[0,.033,0xffbea8]
+ ];
+ const pos=[],tints=[],idx=[],n=44;
+ for(let i=0;i<n;i++){
+  let p=loop.getPointAt(i/n);
+  for(let j=0;j<profile.length;j++){
+   let [r,z,c]=profile[j],x=p.x*r,y=.111+(p.y-.111)*r;
+   pos.push(x,y,z-1.02*x*x-.22*(y-.111)**2);
+   tints.push(...color(c).lerp(color(0xffbfa3),1-T.MathUtils.smoothstep(p.y,-.079,-.021)).toArray());
+   if(j===0)continue;
+   let k=i*profile.length+j,l=((i+1)%n)*profile.length+j;
+   idx.push(k-1,l-1,k,k,l-1,l)
+  }
+ }
+ const shell=new T.BufferGeometry();
+ shell.setAttribute('position',new T.Float32BufferAttribute(pos,3));shell.setAttribute('color',new T.Float32BufferAttribute(tints,3));
+ shell.setIndex(idx);shell.computeVertexNormals();
+ const blush=new T.MeshStandardMaterial({vertexColors:true,roughness:.72}),whiskers=matte(0x302430);
+ for(let s of [-1,1]){
+  const ear=mesh(head,shell,blush,s*.269,.314,.628);
+  ear.scale.x=s;ear.rotation.order='YXZ';ear.rotation.y=s*.42;earsOut.push(ear);
+  for(let i=0;i<3;i++){
+   let x=.349-.024*i,y=-.175-i*.054;
+   let a=new V(s*x,y,faceZ(x,y)+.003),b=new V(s*(x+.192-i*.034),y-.008-i*.027,a.z-.059);
+   let w=mesh(head,new T.CapsuleGeometry(.0115,a.distanceTo(b),4,9),whiskers);
+   w.position.lerpVectors(a,b,.5);w.quaternion.setFromUnitVectors(new V(0,1,0),b.sub(a).normalize())
+  }
+ }
+ return t=>{
+  const fold=T.MathUtils.smoothstep(abs(body.rotation.z),.85,2.15);
   for(let i=0;i<2;i++){
-   let dark=index===1||index===2&&i===1;
+   const {hinge,side}=ears[i],o=earsOut[i];
+   o.rotation.x=-.38+.48*hinge.rotation.x-.86*fold;
+   o.rotation.z=side*(-.34+.022*sin(3.3*t+i)-.18*fold)+.37*hinge.rotation.z
+  }
+ }
+}
+
+function coinSlot(back){
+ const gold=new T.MeshStandardMaterial({color:0xffc138,roughness:.32,metalness:.18});
+ const smooth=T.MathUtils.smoothstep;
+ // A shallow bevel catches the light above the recessed dark slit.
+ let pos=[],idx=[],tint=[],n=20;
+ let profile=[
+  [.051,.218,-.014,0x8e4810],[.05,.217,.007,0xdd8d21],[.041,.209,.019,0xffdb6b],
+  [.032,.197,.019,0xffce49],[.026,.192,.013,0x713611],[.024,.19,.007,0x27141a]
+ ];
+ for(let j=0;j<profile.length;j++){
+  let [w,d,y,shade]=profile[j],c=color(shade);
+  for(let i=0;i<n;i++){
+   let q=floor(i/5),a=(q+i%5/4)*PI/2,r=w*.53;
+   let x=(w-r)*(q===1||q===2?-1:1)+r*cos(a),z=(d-r)*(q<2?1:-1)+r*sin(a);
+   let k=j*n+i,l=j*n+(i+1)%n;
+   pos.push(x,y-.03*z,z);tint.push(c.r,c.g,c.b);
+   if(j<profile.length-1)idx.push(k,k+n,l,l,k+n,l+n);
+   else if(i>0&&i<n-1)idx.push(j*n,l,k)
+  }
+ }
+ let slab=new T.BufferGeometry();
+ slab.setAttribute('position',new T.Float32BufferAttribute(pos,3));
+ slab.setAttribute('color',new T.Float32BufferAttribute(tint,3));
+ slab.setIndex(idx);slab.computeVertexNormals();gold.vertexColors=true;gold.color.set(0xffffff);
+ let slot=mesh(back,slab,gold,0,.551,.092);
+ return ()=>{slot.rotation.y=face.rotation.y*.44;slot.rotation.z=face.rotation.z*.06;
+  slot.position.y=.551-.068*smooth(abs(body.rotation.z),1,2.6)}
+ }
+
+// One shared animated surface and a drifting violet fringe. No particle trail.
+function awaken(head,back){
+ const aura=new T.ShaderMaterial({
+  uniforms:{time:uniforms.clock},side:T.BackSide,transparent:true,depthWrite:false,
+  vertexShader:`attribute vec3 patternRest;
+   uniform float time;
+   varying float pulse;
+   void main(){
+    vec3 p=patternRest;
+    pulse=.52+.30*sin(time*4.+p.z*9.+p.y*3.)+.18*cos(time*2.7+p.x*9.-p.y*8.);
+    gl_Position=projectionMatrix*modelViewMatrix*vec4(position+normal*(.013+.032*pulse),1.);
+   }`,
+  fragmentShader:`varying float pulse;
+   void main(){
+    gl_FragColor=vec4(mix(vec3(.43,.07,.93),vec3(1.,.67,1.),pulse*pulse),.42+.37*pulse);
+    #include <colorspace_fragment>
+   }`
+ });
+ const shell=mesh(back,skinGeo,aura);
+ shell.castShadow=shell.receiveShadow=false;
+ const diamond=new T.Shape();
+ diamond.moveTo(0,1);diamond.quadraticCurveTo(.09,.08,.64,0);
+ diamond.quadraticCurveTo(.09,-.09,0,-1);diamond.quadraticCurveTo(-.09,-.09,-.64,0);
+ diamond.quadraticCurveTo(-.09,.09,0,1);
+ let stars=new T.InstancedMesh(new T.ShapeGeometry(diamond,4),
+  new T.MeshBasicMaterial({color:0xffe4ff,side:T.DoubleSide}),7);
+ stars.frustumCulled=false;back.add(stars);
+ const point=new T.Object3D();
+ return t=>{
+  for(let i=0;i<stars.count;i++){
+   const f=(t*.72+.373*i)%1,a=t*.98+i*2.4;
+   point.position.set(.683*cos(a),.53*f+.09,1.024*sin(a));
+   point.scale.setScalar(.063*(sin(f*PI)**2));
+   point.rotation.set(-.25,PI/2-a,.28*sin(t*3.+i));
+   point.updateMatrix();stars.setMatrixAt(i,point.matrix)
+  }
+  stars.instanceMatrix.needsUpdate=true
+ }
+}
+
+// A second topology uses the same skinned vertices. Each large facet moves
+// with the original rig; keep smaller cuts around the cheeks and feet.
+function cutGem(){
+ const groups=new Map(),cell=[],segments=14;
+ for(let i=0;i<rest.length;i+=3){
+  const x=rest[i],y=rest[i+1],z=rest[i+2];
+  const ring=Math.round(Math.asin(clamp(-z,-1,1))*5.2);
+  const angle=Math.atan2(x,y+.055*max(z,0));
+  const n=abs(ring)>5?8:segments;
+  let sector=Math.round(angle*n/tau+.5*(ring&1));
+  let key=ring+':'+(sector+n)%n;
+  if(y<-.33)key='leg'+Math.round(x*12)+':'+Math.round(y*13)+':'+Math.round(z*11);
+  if(z>.815)key='face'+Math.round(x*8.3-.5*(Math.round(y*8)&1))+':'+Math.round(y*8);
+  let g=groups.get(key);
+  if(!g){g={cx:0,cy:0,cz:0,count:0,best:Infinity};groups.set(key,g)}
+  g.cx+=x;g.cy+=y;g.cz+=z;g.count++;cell.push(g)
+ }
+ for(let [j,g] of cell.entries()){
+  let i=3*j,d=(g.cx/g.count-rest[i])**2+(g.cy/g.count-rest[i+1])**2+(g.cz/g.count-rest[i+2])**2;
+  if(d<g.best){g.best=d;g.index=j}
+ }
+ const geo=new T.BufferGeometry(),facets=new Map(),src=skinGeo.index.array;
+ for(let i=0;i<src.length;i+=3){
+  let a=cell[src[i]].index,b=cell[src[i+1]].index,c=cell[src[i+2]].index;
+  if(a===b||b===c||a===c)continue;
+  // Collapse coincident interior faces with opposite winding in pairs.
+  if(b<a&&b<c)[a,b,c]=[b,c,a];
+  else if(c<a&&c<b)[a,b,c]=[c,a,b];
+  let key=a+':'+min(b,c)+':'+max(b,c);
+  let count=(facets.get(key)?.count||0)+(b<c?1:-1);
+  if(count)facets.set(key,{count,triangle:count>0?[a,min(b,c),max(b,c)]:[a,max(b,c),min(b,c)]});
+  else facets.delete(key)
+ }
+ for(let attr in skinGeo.attributes)geo.setAttribute(attr,skinGeo.attributes[attr]);
+ geo.setIndex([...facets.values()].flatMap(f=>f.triangle));
+ return geo
+}
+
+// Only the active outfit is attached to the player. Reuse meshes between visits.
+const wardrobe=(()=>{
+ const looks=[
+  {name:'粉猪'},{name:'小黑猪',fur:0x302e39},{name:'黑白猪',fur:0xfff8ec,rim:0x928e99},{name:'土猪'},{name:'脏猪'},
+  {name:'墨镜猪'},{name:'老猪历'},{name:'小美猪'},{name:'土木猪'},{name:'冰激凌猪'},
+  {name:'恶魔猪',fur:0xc43c43,rim:0x241526,snout:0xff527b},
+  {name:'天堂猪'},{name:'魔法小猪'},
+  {name:'猪布林',fur:0x205038,rim:0x44815d,snout:0x498962},
+  {name:'魔法猪咪',fur:0xffe0c6,snout:0xff838d},{name:'猪罗纪'},{name:'猪咪'},
+  {name:'珍珠猪',fur:0xe1d2d4,rim:0xe985a4,snout:0xf883a2,gloss:.42},
+  {name:'猪古力',fur:0x642a19,rim:0x481a13,snout:0x8b3c24,gloss:.23},
+  {name:'猪猪罐',fur:0xe9a321,rim:0xc67413,snout:0xf4ae25,gloss:.29,metal:.30},
+  {name:'猪宝',fur:0xf88aab,rim:0xcd3470,snout:0xff7999,gloss:.36},
+  {name:'觉醒猪',fur:0xff93b2,rim:0xf331a4,snout:0xff548a}
+ ];
+ const pages=[['经典',0],['头饰',5],['奇幻',10],['光泽',17]];
+ const bright=ink.clone();bright.color.set(0xfff5db);
+ const stalks=ears.map(({hinge})=>{
+  const parts=[];hinge.traverse(o=>{if(o.isMesh)parts.push([o,o.material===pink])});return parts
+ });
+ let worn=null,gem;
+ function create(id){
+  let spec=looks[id],head=new T.Group(),back=new T.Group();
+  head.name='headwear';back.name='backwear';
+  const part=(hex,fallback)=>{
+   if(!hex)return fallback;
+   const m=matte(hex);m.roughness=spec.gloss??.68;m.metalness=spec.metal??0;
+   m.onBeforeCompile=peach.onBeforeCompile;return m
+  };
+  let tick;
+  if(id>=5&&id<=9)tick=dressTwo(id,head,back);
+  if(id>=10&&id<=15)tick=dressThree(id,head,back);
+  if(id===16)tick=dressKitty(head,back);
+  if(id===19)tick=coinSlot(back);
+  if(id===21)tick=awaken(head,back);
+  return {head,back,tick,fur:part(spec.fur,peach),rim:part(spec.rim,pink),snout:part(spec.snout,nose)}
+ }
+ function paint(id){
+  let look=looks[id];
+  if(worn){worn.head.removeFromParent();worn.back.removeFromParent()}
+  worn=look.model??=create(id);
+  if(worn.head.children.length)face.add(worn.head);
+  if(worn.back.children.length)body.add(worn.back);
+  outfitTint.value.copy(worn.fur.color);
+  hide.material.roughness=look.gloss??.68;hide.material.metalness=look.metal??0;
+  hide.geometry=id===20?(gem??=cutGem()):skinGeo;
+  coat.setLook(id);
+  for(let i=0;i<2;i++){
+   let dark=id===1||id===2&&i===1;
    let {brow,softEye,spiral}=features[i];
    for(let node of [eyes[i],previewEyes[i],brow,softEye,spiral])node.traverse(o=>{
     if(o.material===ink||o.material===bright)o.material=dark?bright:ink
    });
-   ears[i].hinge.traverse(o=>{
-    if(o.material===pink||o.material===trim)o.material=index===2?trim:pink;
-    else if(o.isMesh)o.material=dark?charcoal:index===2?ivory:peach
-   })
+   ears[i].hinge.visible=id!==16;
+   for(let [o,rim] of stalks[i])o.material=rim?worn.rim:dark?(looks[1].model??=create(1)).fur:worn.fur
   }
-  tail.traverse(o=>{if(o.isMesh)o.material=index===1?charcoal:index===2?ivory:peach})
+  muzzle.children[0].material=worn.snout;
+  tail.traverse(o=>{if(o.isMesh)o.material=worn.fur})
  }
  function browse(step){
   if(!hiding||hiding.out)return;
-  let id=state.preview=(state.preview+step+names.length)%names.length;
-  if(step){paint(id);sound(620+id*44,480,.065,false,.022)}
-  $('skinName').textContent=names[id];
-  dots.forEach((dot,i)=>dot.classList.toggle('picked',i===id))
+  let id=state.preview=(state.preview+step+looks.length)%looks.length;
+  if(step){paint(id);sound(570+id*18,480,.065,false,.022)}
+  let section=pages.length-1;while(id<pages[section][1])section--;
+  $('skinName').textContent=looks[id].name;
+  $('skinCount').textContent=(id+1)+' / '+looks.length;
+  tabs.forEach((el,i)=>el.setAttribute('aria-pressed',String(i===section)))
  }
+ function jumpTo(section){browse(pages[section][1]-state.preview)}
  function enter(){
   clearPads();keys.clear();$('moods').hidden=true;
+  hiding.showBack=0;
   state.preview=state.current;browse(0);
   document.body.classList.add('dressing');$('closet').hidden=false
  }
@@ -8135,12 +9087,22 @@ const wardrobe=(()=>{
   else if(state.preview!==state.current)paint(state.preview=state.current);
   $('closet').hidden=true;hiding.out=true
  }
- const state={current:0,preview:0,enter,leave,browse};
- // The entering touch may end over a new button. Only accept fresh presses.
- for(let [id,action] of [['skinPrev',()=>browse(-1)],['skinNext',()=>browse(1)],['skinApply',()=>leave(true)]]){
-  $(id).onpointerdown=e=>{if(e.button===0){e.preventDefault();action()}};
-  $(id).onclick=e=>{if(e.detail===0)action()}
+ function update(dt){
+  if(worn?.tick)worn.tick(elapsed,dt,!!(held||pulling))
  }
+ const state={current:0,preview:0,enter,leave,browse,jumpTo,update,
+  get reveal(){return this.preview>=5?.23:0}
+ };
+ function bind(el,action){
+  el.onpointerdown=e=>{if(e.button===0){e.preventDefault();action()}};
+  el.onclick=e=>{if(e.detail===0)action()}
+ }
+ const tabs=pages.map(([label],i)=>{
+  let el=document.createElement('button');el.type='button';
+  el.innerHTML='<kbd>'+(i+1)+'</kbd>'+label;el.setAttribute('aria-keyshortcuts',i+1);
+  bind(el,()=>jumpTo(i));return $('skinSeries').appendChild(el)
+ });
+ bind($('skinPrev'),()=>browse(-1));bind($('skinNext'),()=>browse(1));bind($('skinApply'),()=>leave(true));
  return state
 })();
 // A camera-facing burst of tapered rays and four-point sparks, depth-tested against the pig.
@@ -8374,7 +9336,7 @@ function update(dt){
  for(let o of wholeMelons)if(o.slide)slideFood(o,dt);
  crouch.update(dt);
  if(hiding){previousPosition.copy(player.position);hidePose(dt)}else move(dt);
- view(dt);emote(playPreview(dt));swayTrees(dt);
+ view(dt);emote(playPreview(dt));wardrobe.update(dt);swayTrees(dt);
  if(!airborne&&!pulling)nudge(player.position,player.position.x-previousPosition.x,player.position.z-previousPosition.z,1,dt);
  walkHerd(dt);tracks.fade(dt);
  let bellTime=elapsed-trough.ringAt;
@@ -8382,8 +9344,8 @@ function update(dt){
  for(let o of roots)slideFood(o,dt);
  for(let o of wholeMelons){
   o.g.visible=o.g.position.distanceToSquared(player.position)<48**2;
-  if(o.vine)o.vine.patch.visible=o.g.visible;
-  if(o.wobble){o.wobble=max(0,o.wobble-dt);let a=o.wobble*.25*sin(o.wobble*33);o.g.scale.set(1-a,1+a,1-a)}
+  if(o.vine){o.vine.patch.visible=o.g.visible;tendVine(o,dt)}
+  if(o.wobble){o.wobble=max(0,o.wobble-dt);let a=o.wobble*.25*sin(o.wobble*33);o.g.scale.set(1-a,1+a,1-a);if(o.vine)shapeVine(o)}
  }
  select();
  if(pulling){
@@ -8392,7 +9354,9 @@ function update(dt){
  }
  if(rollTime>=0)down=false;
  if(held&&down){chew+=dt;if(chew>=biteTime)eat()}else chew=0;
+ foodContacts.begin();
  for(let o of roots)if(o.state==='flying')updateFlight(o,dt);
+ foodContacts.solve(dt);
  if(respawns.length&&respawns[0].at<elapsed&&scatterWild(respawns[0].kind,false,true))respawns.shift();
  for(let i=particles.length-1;i>=0;i--){
  let a=particles[i];a.v.y-=8*dt;a.m.position.addScaledVector(a.v,dt);a.life-=dt;
