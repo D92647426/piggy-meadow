@@ -5735,7 +5735,10 @@ function hidePose(dt){
  heading=player.rotation.y=h.angle+h.turn*ease(t,0,.35)+turn;
  let land=pulse(h.leave,.32,.455,.46,.61);
  let y=.732+.61*peek-.133*burrow+.018*walking+.08*pop+.012*breath-.047*land;
- body.position.set(-sin(turn)*travel,y,cos(turn)*travel);
+ // Preserve the haystack opening and ground contact at piglet scale.
+ let k=player.scale.x;
+ travel=(travel-(1-k)*.44*peek)/k;
+ body.position.set(-sin(turn)*travel,y+(1/k-1)*y*peek,cos(turn)*travel);
  body.rotation.set(.236*burrow-.128*peek+.032*peek*breath-.08*pop+.085*sin(exit*PI),
   0,.11*wriggle+.05*peek*sin(2.37*elapsed)+.067*walking*sin(phase));
  body.scale.set(1,1-.084*burrow-.067*land,1);
@@ -7719,7 +7722,7 @@ function move(dt){
  }
  p.x=clamp(p.x,-149,149);p.z=clamp(p.z,-149,149);
  let hitBed=airborne&&verticalSpeed<0&&p.y>=bed.y&&nextY<=bed.y&&hypot(p.x-bed.x,p.z-bed.z)<1.43;
- let ground=height(p.x,p.z),floorY=max(ground,support);
+ let ground=pigGround(p.x,p.z,player.scale.x),floorY=max(ground,support);
  waterContact({x:p.x,z:p.z,y:airborne?nextY:ground},airborne?clamp(-verticalSpeed/6):0);
  if(onRock&&p.y>floorY+.01)airborne=true;
  let hitSpeed=0,contactTime=dt;
@@ -7743,7 +7746,7 @@ function move(dt){
  let squash=landing.step(0,dt,.09);
  vineDrag.setScalar(0);
  if(rollTime<0&&!bed.load&&resolveMelons(p,player,previousPosition,travel,dt)){
-  ground=height(p.x,p.z);
+  ground=pigGround(p.x,p.z,player.scale.x);
   if(!airborne)p.y=max(ground,support)
  }
  // Remove velocity into a blocking surface but retain tangential movement.
@@ -7778,7 +7781,7 @@ function move(dt){
  if(!airborne&&!onRock)coat.update(dt,p);
  if(rollTime<0)poseSkin(bob);else stride=0;
  if(!airborne&&!onRock)trackFeet(player.userData,player,rollTime<0?travelled:0,1);
- if(!airborne&&rollTime<0)mudSteps(player.userData,player,travelVelocity.length(),dt,1);
+ if(!airborne&&rollTime<0)mudSteps(player.userData,player,travelVelocity.length(),dt,player.scale.x);
  let openness=pull>.44||bite>.69?.1:clamp(abs((elapsed+1)%4.1-2)*13,.085,1);
  for(let eye of eyes)eye.scale.set(1,openness,.34+.66*openness);
  muzzle.position.y=-.157+.027*bite;mouth.position.y=biteHeight(held)+.027*bite;
@@ -7913,6 +7916,8 @@ hide.material.onBeforeCompile=shader=>{
   if(look==25.)base=mix(base,mix(vec3(.42,.014,.45),vec3(.015,.43,.81),smoothstep(-.36,.23,p.y+.36*p.x)),smoothstep(.27,.84,p.z));
   if(look==29.){float stitch=p.y+.31+.47*p.z; if(stitch<.006)base=mix(vec3(.80,.92,.99),vec3(.19,.56,.77),smoothstep(-.024,-.013,stitch));}
   ${spookyFabric()}
+  if(look==36.)base=mix(vec3(.052,.023,.019),base,smoothstep(-.66,-.59,p.y));
+  if(look==38.)base=mix(vec3(.73,.052,.054),base,smoothstep(-.61,-.598,p.y));
   vec3 skin=mix(vColor.rgb*base,diffuseColor.rgb*vec3(.54,.416,.248)*vCoat.z,cover.y);
   diffuseColor.rgb=mix(skin,diffuseColor.rgb*vec3(.177,.097,.051)*vCoat.z,cover.x);
  `).replace('#include <roughnessmap_fragment>',`
@@ -7923,7 +7928,7 @@ hide.material.onBeforeCompile=shader=>{
   metalnessFactor*=clean;
  `).replace('#include <normal_fragment_begin>',`
   #include <normal_fragment_begin>
-  if(look==20.)normal=normalize(cross(dFdx(-vViewPosition),dFdy(-vViewPosition)));
+  if(look==20.||look==34.)normal=normalize(cross(dFdx(-vViewPosition),dFdy(-vViewPosition)));
  `).replace('#include <opaque_fragment>',`
   if(look>=17.&&look<=21.){
    vec3 eyeDir=normalize(vViewPosition);
@@ -9617,6 +9622,340 @@ function dressLab(id,head,back){
   glint.opacity=.59+.19*cos(3*t);lit.emissiveIntensity=.31+.13*sin(4*t)
  }
 }
+// A hand-stitched silhouette on the live skin. The four rectangular leg
+// openings share their boundary with the body, even in a long stride.
+function angularPig(){
+ const geo=new T.BufferGeometry(),tri=[];
+ function anchor(x,y,z){
+  let d=Infinity,k=0;
+  for(let i=0;i<rest.length;i+=3){
+   const q=(x-rest[i])**2+(y-rest[i+1])**2+(z-rest[i+2])**2;
+   if(q<d){k=i/3;d=q}
+  }
+  return k
+ }
+ function band(z,points){
+  return [...points,...points.slice().reverse().map(([x,y])=>[-x,y])].map(([x,y])=>anchor(x,y,z))
+ }
+ const hoops=[
+  band(-.89,[[-.209,.196],[-.308,-.005],[-.21,-.219],[-.063,-.269]]),
+  band(-.731,[[-.258,.345],[-.482,.002],[-.373,-.278],[-.15,-.403]]),
+  band(-.347,[[-.302,.453],[-.564,0],[-.439,-.356],[-.134,-.521]]),
+  band(.315,[[-.302,.444],[-.55,-.03],[-.42,-.39],[-.112,-.557]]),
+  band(.699,[[-.274,.374],[-.5,-.046],[-.38,-.37],[-.145,-.511]]),
+  band(.902,[[-.187,.15],[-.278,-.037],[-.195,-.265],[-.061,-.357]])
+ ];
+ const quad=(a,b,c,d)=>tri.push(a,b,c,a,c,d);
+ function leg(ring,z,s){
+  let last=ring;
+  for(const [y,r] of [[-.592,.092],[-.718,.074]]){
+   const foot=[[-1,-1],[1,-1],[1,1],[-1,1]].map(([x,u])=>anchor(.274*s+r*x,y,z+r*u));
+   for(let k=0;k<4;k++){
+    const n=(k+1)%4;
+    quad(last[k],last[n],foot[n],foot[k])
+   }
+   last=foot
+  }
+  quad(...last)
+ }
+ const rear=anchor(0,0,-.967),front=anchor(0,-.099,1);
+ for(let i=0;i<8;i++){
+  const n=(i+1)%8;
+  tri.push(rear,hoops[0][n],hoops[0][i],front,hoops[5][i],hoops[5][n]);
+  for(let j=0;j<5;j++){
+   const a=hoops[j],b=hoops[j+1],q=[a[i],a[n],b[n],b[i]];
+   if((j===1||j===3)&&(i===2||i===4))leg(q,j===1?-.544:.515,i===2?-1:1);
+   else quad(...q)
+  }
+ }
+ for(let key in skinGeo.attributes)geo.setAttribute(key,skinGeo.attributes[key]);
+ geo.setIndex(tri);
+ return geo
+}
+function dressWild(id,head,back){
+ const facets=id===34,flaps=[],tufts=[],mane=matte(0x492424),copper=matte(0x6b352a),pink=matte(0xff929c);
+ function piece(p,m,pts,depth,r){
+  const path=new T.Shape(pts.map(([x,y])=>new T.Vector2(x,y)));
+  path.closePath();
+  const geo=new T.ExtrudeGeometry(path,{depth,bevelSize:r,bevelThickness:r,bevelSegments:2});
+  return mesh(p,geo,m)
+ }
+ for(let s of [-1,1]){
+  const ear=group(head,s*.276,facets?.358:.32,facets?.617:.642);
+  ear.scale.x=s;ear.rotation.order='YXZ';ear.rotation.y=s*.63;flaps.push(ear);
+  if(facets){
+   // Flat folded ears with a darker underside.
+   piece(ear,0xee7a90,[[-.126,.009],[-.05,.083],[.12,.044],[.102,-.207]],.029,.003);
+   piece(ear,pink,[[-.123,.013],[.092,-.008],[.174,-.222],[-.037,-.183]],.026,.005);
+   continue
+  }
+  const fold=piece(ear,copper,[[-.126,-.051],[-.046,.053],[.159,.13],[.132,-.043],[.018,-.133]],.05,.025);
+  fold.rotation.z=.31;
+  const pad=piece(ear,pink,[[-.079,-.054],[.015,.035],[.139,.111],[.093,-.029],[.016,-.094]],.018,.012);
+  pad.position.z=.067;pad.rotation.z=.31;
+  // Round ivory crescents tuck into the cheeks, clear of the mouth.
+  const path=new T.CatmullRomCurve3([[.19,-.244,.888],[.244,-.238,.957],[.299,-.183,.988],[.318,-.105,.982]].map(([x,y,z])=>new V(x*s,y,z)));
+  const g=new T.TubeGeometry(path,20,.054,10,false),a=g.attributes.position,v=new V();
+  for(let j=0;j<=20;j++){
+   const u=j/20,p=path.getPointAt(u);
+   for(let i=11*j;i<11*j+11;i++){
+    v.fromBufferAttribute(a,i).lerp(p,.90*u**1.62);
+    a.setXYZ(i,v.x,v.y,v.z)
+   }
+  }
+  g.computeVertexNormals();mesh(head,g,0xffebc6);
+  ball(head,0xffebc6,.318*s,-.105,.982,.006)
+ }
+ if(!facets){
+  for(let j=0;j<6;j++){
+   const h=group(back,0,.405+.064*sin(PI*j/5),.546-.188*j);
+   const tuft=piece(h,j%2?mane:copper,[[-.081,0],[-.048,.15],[.174,.28],[.135,.094],[.102,.01]],.113,.032);
+   tuft.rotation.y=PI/2;tuft.position.x=-.056;
+   h.scale.set(1.15,.95+.17*sin(j*1.3),1);tufts.push(h)
+  }
+ }
+ return t=>{
+  const fold=rollTime<0?0:T.MathUtils.smoothstep(abs(body.rotation.z),.14,1.18);
+  for(let i=0;i<2;i++){
+   const e=flaps[i];
+   e.rotation.x=(facets?-.52:-.49)+.058*sin(t*4.23+i*.43)+.081*stride*cos(phase*2);
+   e.rotation.z=(i?1:-1)*(.033*sin(t*3.42)+.036*airPose)
+  }
+  for(let j=0;j<tufts.length;j++){
+   const crest=tufts[j];
+   crest.rotation.z=.045*sin(5*t+j*.63)+.09*stride*cos(phase+j*.51);
+   crest.rotation.x=-.125-.123*airPose;
+   crest.scale.y=(.92+.17*sin(j*.82))*(1-.68*fold)
+  }
+ }
+}
+function dressPixel(head,back){
+ // Keep only exposed voxel faces. Bind each grid corner once to the animated skin.
+ const geo=back.userData.pixelGeo=new T.BufferGeometry(),step=.091;
+ const pos=[],normal=[],rgb=[],link=[],index=[],buckets=new Map(),links=new Map();
+ const key=(x,y,z)=>x+64*y+4096*z,bin=v=>Math.floor(v/.13);
+ for(let i=0;i<rest.length;i+=3){
+  let h=key(bin(rest[i]),bin(rest[i+1]),bin(rest[i+2]));
+  if(!buckets.has(h))buckets.set(h,[]);
+  buckets.get(h).push(i)
+ }
+ function bind(x,y,z){
+  const h=key(x,y,z);pos.push(x*step,y*step,z*step);
+  if(!links.has(h)){
+   x*=step;y*=step;z*=step;
+   let best=Infinity,which=0;
+   for(let a=bin(x)-1;a<=bin(x)+1;a++)for(let b=bin(y)-1;b<=bin(y)+1;b++)for(let c=bin(z)-1;c<=bin(z)+1;c++){
+    let candidates=buckets.get(key(a,b,c));if(!candidates)continue;
+    for(let i of candidates){
+     let d=(rest[i]-x)**2+(rest[i+1]-y)**2+(rest[i+2]-z)**2;
+     if(d<best){best=d;which=i}
+    }
+   }
+   links.set(h,which)
+  }
+  link.push(links.get(h))
+ }
+ const cells=new Map();
+ for(let x=-7;x<7;x++)for(let y=-8;y<7;y++)for(let z=-11;z<=10;z++){
+  if(skin((x+.5)*step,(y+.5)*step,(z+.5)*step)>0)continue;
+  if(z===10&&(x>=2||x<-2||y>=-1))continue;
+  cells.set(key(x,y,z),[x,y,z])
+ }
+ for(let [k,v] of cells){
+  let [x,y,z]=v,light=1+.034*cos(91*x+43*y+77*z);
+  for(let a=0;a<3;a++)for(let s of [-1,1]){
+   if(cells.has(k+s*[1,64,4096][a]))continue;
+   let q=link.length,b=(a+1)%3,c=(a+2)%3;
+   for(let [u,w] of [[0,0],[1,0],[1,1],[0,1]]){
+    let p=v.slice();p[a]+=s>0?1:0;p[b]+=u;p[c]+=w;bind(...p);
+    normal.push(a===0?s:0,a===1?s:0,a===2?s:0);
+    let blush=y===-2&&Math.abs(x+.5)>3&&z>=8;
+    rgb.push(light,light*(blush?.54:y===-8?.76:1),light*(blush?.74:y===-8?.82:1))
+   }
+   index.push(...(s>0?[q,q+1,q+2,q,q+2,q+3]:[q,q+2,q+1,q,q+3,q+2]))
+  }
+ }
+ geo.setIndex(index);
+ for(let [name,list] of Object.entries({position:pos,normal,color:rgb,patternRest:pos,coatEdge:pos}))
+  geo.setAttribute(name,new T.Float32BufferAttribute(list,3));
+ geo.setAttribute('split',new T.Float32BufferAttribute(new Float32Array(link.length),1));
+ const edge=mesh(back,geo,new T.MeshBasicMaterial({color:0x482938,side:T.BackSide}));
+ edge.scale.set(1.038,1.038,1.022);edge.castShadow=false;
+ edge.material.onBeforeCompile=shader=>{
+  shader.vertexShader=shader.vertexShader.replace('#include <project_vertex>','#include <project_vertex>\ngl_Position.z+=.17*projectionMatrix[2][3]*projectionMatrix[3][2]/gl_Position.w;')
+ };
+ const cube=new T.BoxGeometry(),red=matte(0xe9527d),rose=matte(0xff7889),cream=matte(0xffceaa),dark=matte(0x35232a);
+ function block(parent,mat,x,y,z,w,h,d){
+  let obj=mesh(parent,cube,mat,x,y,z);obj.scale.set(w,h,d);return obj
+ }
+ const noseBox=group(head);
+ block(noseBox,rose,0,0,0,.277,.216,.141);
+ for(let s of [-1,1]){
+  block(noseBox,rose,s*.167,0,-.012,.058,.119,.117);
+  block(noseBox,dark,s*.063,0,.075,.052,.11,.015)
+ }
+ const flaps=ears.map(({hinge})=>{
+  let g=group(head);
+  hinge.parent.updateMatrix();g.position.copy(hinge.position).applyMatrix4(hinge.parent.matrix);
+  let strip=group(g,0,-.113,.029);
+  block(strip,cream,0,.022,0,.288,.21,.094);
+  block(strip,red,0,-.091,.036,.172,.058,.072);
+  for(let s of [-1,1]){
+   block(strip,red,.113*s,-.027,.044,.059,.099,.068);
+   block(strip,red,.145*s,.074,.039,.052,.104,.067)
+  }
+  return g
+ });
+ const pupils=eyes.map(e=>{
+  const box=group(head);box.position.copy(e.position);
+  block(box,dark,0,0,.021,.111,.113,.105);return box
+ });
+ const rump=group(back),curl=group(rump);curl.position.copy(tail.position);
+ for(let [y,z,w,h] of [[.038,-.062,.184,.063],[.105,-.143,.063,.126],[.151,-.214,.146,.063],[.084,-.273,.059,.12],[.016,-.229,.141,.059],[.035,-.161,.061,.098],[.194,-.157,.066,.065],[.227,-.218,.063,.064]])
+  block(curl,cream,0,y,z,.065,h,w);
+ const p=geo.attributes.position,coatAttr=geo.attributes.coatEdge;
+ return ()=>{
+  const src=skinGeo.attributes.position.array,edges=skinGeo.attributes.coatEdge.array;
+  for(let j=0;j<link.length;j++){
+   let i=link[j];
+   for(let k=0;k<3;k++){
+    let t=j*3+k;
+    p.array[t]=pos[t]+(src[i+k]-rest[i+k]);
+    coatAttr.array[t]=edges[i+k]
+   }
+  }
+  p.needsUpdate=coatAttr.needsUpdate=true;
+  noseBox.position.copy(muzzle.position);noseBox.scale.copy(muzzle.scale);
+  rump.quaternion.copy(hipPivot.quaternion);curl.quaternion.copy(tail.quaternion);
+  for(let i=0;i<2;i++){
+   let {hinge}=ears[i],eye=eyes[i];
+   flaps[i].quaternion.copy(hinge.parent.quaternion).multiply(hinge.quaternion);
+   pupils[i].visible=eye.children[0].visible;pupils[i].scale.copy(eye.scale);
+   pupils[i].quaternion.copy(eye.quaternion)
+  }
+ }
+}
+// Stone bearer. The front visor wraps around the original face, leaving its
+// snout and expression rig exposed. The rear carapace is a separate saddle.
+function dressBowl(id,head,back){
+ const candy=(color,roughness=.52)=>new T.MeshStandardMaterial({color,roughness});
+ const red=candy(0xf45449),trim=candy(0xa82b36),gold=candy(0xffbf36,.37);
+ const jade=candy(0x88f3dc,.28),coal=candy(0x192735,.25),white=candy(0xfff9dd);
+ const simple=new T.SphereGeometry(1,20,14);
+ const dot=(parent,m,x,y,z,a,b=a,c=a)=>ball(parent,m,x,y,z,a,b,c,simple);
+ function grid(parent,mat,w,h,point){
+  const coords=[],faces=[],g=new T.BufferGeometry();
+  for(let j=0;j<=h;j++)for(let i=0;i<=w;i++){
+   coords.push(...point(i/w,j/h));
+   const k=j*(w+1)+i;
+   if(i<w&&j<h)faces.push(k,k+1,k+w+1,k+1,k+w+2,k+w+1)
+  }
+  g.setAttribute('position',new T.Float32BufferAttribute(coords,3));
+  g.setIndex(faces);g.computeVertexNormals();return mesh(parent,g,mat)
+ }
+ const hood=group(head),antennae=[];
+ // Project two curved plates along rays into the same surface as the snout.
+ function helm(a,v,rise){
+  const c=cos(a),b=mix(.87-.262*c,1.73+.025*c,v);
+  let u=sin(a)*sin(b),w=c*sin(b),h=cos(b),lo=0,hi=.82;
+  for(let k=0;k<15;k++){
+   let r=(lo+hi)*.5;
+   if(skin(r*u,r*w-.039,.456+r*h)>0||r*w<-.43)hi=r;else lo=r
+  }
+  const r=lo+rise;
+  return [u*r,w*r-.039,.456+h*r]
+ }
+ grid(hood,trim,80,24,(u,v)=>helm(u*tau,v,.034));
+ for(let s=0;s<2;s++){
+  grid(hood,red,42,28,(u,v)=>{
+   const pad=.041+.038*(1-(v*2-1)**4)*T.MathUtils.smoothstep(min(u,1-u),0,.058);
+   return helm((s+u)*PI+(.5-u)*.057,v,pad)
+  })
+ }
+ for(let v of [0,1]){
+  const line=[];
+  for(let i=0;i<=80;i++)line.push(new V(...helm(tau*i/80,v,.022)));
+  line.pop();
+  mesh(hood,new T.TubeGeometry(new T.CatmullRomCurve3(line,true),100,v?.029:.036,10,true),trim)
+ }
+ for(const side of [-1,1]){
+  const a=helm(side*.58,.246,.072);
+  const eye=group(hood,...a);
+  eye.rotation.set(-.578,side*.397,0,'YXZ');
+  dot(eye,trim,0,0,-.008,.138,.145,.08);
+  dot(eye,jade,0,0,.027,.118,.123,.078);
+  const iris=group(eye,-side*.018,0,.102);antennae.push(iris);
+  dot(iris,coal,0,0,0,.04,.068,.013);
+  dot(iris,white,.012,.032,.009,.011);
+ }
+ const jaws=[];
+ for(let side of [-1,1]){
+  const anchor=group(hood,side*.176,-.419,.787);jaws.push(anchor);
+  dot(anchor,trim,0,0,0,.06,.06,.072);
+  const curve=new T.CatmullRomCurve3([[0,0,0],[side*.029,-.051,.093],[side*.006,-.07,.158],[-side*.056,-.042,.207],[-side*.106,.014,.232]].map(p=>new V(...p)));
+  const tubeGeo=new T.TubeGeometry(curve,24,.047,10,false);
+  const pos=tubeGeo.attributes.position,vec=new V();
+  for(let j=0;j<=24;j++){
+   const t=j/24,center=curve.getPointAt(t);
+   for(let i=0;i<=10;i++){
+    const k=j*11+i;
+    vec.fromBufferAttribute(pos,k).lerp(center,.99*t**3);
+    pos.setXYZ(k,vec.x,vec.y,vec.z)
+   }
+  }
+  tubeGeo.computeVertexNormals();mesh(anchor,tubeGeo,gold)
+ }
+ const saddle=group(back);
+ // Ribbed, flared bowl wraps the rim of a single low-poly stone.
+ function bowl(a,r,y){
+  const c=cos(a);
+  const round=x=>Math.sign(x)*abs(x)**.68;
+  return [.626*r*round(sin(a))*(1+.036*c),y+.057+.086*c*c+.056*c,-.225+.652*r*round(c)]
+ }
+ const edge=[[.79,-.077],[.916,-.043],[.987,.04],[1.012,.142],[.984,.197],[.922,.206],[.839,.12],[.67,.08]];
+ function cup(a,v,offset){
+  const i=min(6,Math.floor(v*7)),t=v*7-i,b=edge[i],e=edge[i+1];
+  return bowl(a,mix(b[0],e[0],t)+offset,mix(b[1],e[1],t))
+ }
+ grid(saddle,trim,64,14,(u,v)=>cup(u*tau,v,0));
+ for(let j=0;j<16;j++)grid(saddle,red,6,14,(u,v)=>cup(tau*(j+.026+.948*u)/16,v,.002+.015*sin(v*PI)**.45*(1-(2*u-1)**6)));
+ const stone=[[-.018,.86,0],[.182,.952,.006],[.466,.883,.119],[.684,.632,.24],[.76,.29,.37]];
+ const vertices=[],colors=[];
+ const palette=[0xaa9c7c,0xb6a786,0xcabc96,0xa19374,0xb8ad8f,0xc8b895,0x97896e].map(c=>new T.Color(c));
+ function facet(A,B,C,D,tint){
+  for(const p of [A,B,C,B,D,C]){
+   vertices.push(...p);colors.push(tint.r,tint.g,tint.b)
+  }
+ }
+ const rings=stone.map(([y,r,twist],i)=>Array.from({length:10},(_,k)=>{
+  const angle=k*tau/10+twist+.108;
+  let p=bowl(angle,r*(1+.043*sin(4*k+i)),y+.028*sin(k*7.4+i*.81));
+  p[1]-=max(0,p[2]+.47)*.186;p[2]-=i*.011;
+  p[2]+=.039*T.MathUtils.smoothstep(-p[2],.63,.9);return p
+ }));
+ for(let i=0;i<4;i++)for(let j=0;j<10;j++){
+  const a=rings[i],b=rings[i+1],n=(j+1)%10;
+  facet(a[j],a[n],b[j],b[n],palette[(i*3+j*4)%7])
+ }
+ for(let j=0;j<10;j++)for(const p of [rings[4][j],rings[4][(j+1)%10],[0,.842,-.24]]){
+  vertices.push(...p);colors.push(...palette[j%3].toArray())
+ }
+ const rock=new T.BufferGeometry();
+ rock.setAttribute('position',new T.Float32BufferAttribute(vertices,3));
+ rock.setAttribute('color',new T.Float32BufferAttribute(colors,3));rock.computeVertexNormals();
+ mesh(saddle,rock,new T.MeshStandardMaterial({vertexColors:true,roughness:.89}));
+ let nibble=0;
+ return (t,dt,busy)=>{
+  nibble=mix(nibble,busy?1:0,1-Math.exp(-20*dt));
+  const press=rollTime<0?0:T.MathUtils.smoothstep(abs(body.rotation.z),.71,2.46);
+  saddle.scale.y=1-.315*press;saddle.rotation.x=.018*stride*sin(phase*2-.38);
+  for(let i=0;i<2;i++){
+   const s=i?1:-1;
+   jaws[i].rotation.y=s*(.043*sin(t*3.6)+.91*nibble);
+   antennae[i].position.x=-s*.018+.011*sin(2.3*t);
+  }
+ }
+}
 // Only the active outfit is attached to the player. Reuse meshes between visits.
 const wardrobe=(()=>{
  const looks=[
@@ -9637,14 +9976,16 @@ const wardrobe=(()=>{
   {name:'爆破小猪'},{name:'电锯猪'},
   {name:'诸葛猪'},{name:'护士猪'},
   {name:'木乃伊猪',fur:0xffb99d,rim:0xdc7181,snout:0xff8390},{name:'僵尸猪',fur:0xade1cf,rim:0x53789b,snout:0xf08da1},
-  {name:'大象'},{name:'理工猪'}
+  {name:'大象'},{name:'理工猪'},
+  {name:'抽象猪',fur:0xffcdb5,rim:0xf795a6,snout:0xf98f9c},{name:'像素猪'},
+  {name:'山猪',fur:0x936e5c,rim:0xf38a91,snout:0xff7396},{name:'小猪'},{name:'盛碗猪'}
  ];
- const pages=[['经典',0],['头饰',5],['奇幻',10],['光泽',17],['科技',22],['扮演',28],['趣味',32]];
+ const pages=[['经典',0],['头饰',5],['奇幻',10],['光泽',17],['科技',22],['扮演',28],['趣味',32],['百变',34]];
  const bright=ink.clone();bright.color.set(0xfff5db);
  const stalks=ears.map(({hinge})=>{
   const parts=[];hinge.traverse(o=>{if(o.isMesh)parts.push([o,o.material===pink])});return parts
  });
- let worn=null,gem;
+ let worn=null,gem,angular;
  function create(id){
   let spec=looks[id],head=new T.Group(),back=new T.Group();
   head.name='headwear';back.name='backwear';
@@ -9662,6 +10003,9 @@ const wardrobe=(()=>{
   if(id>=22&&id<=27)tick=(id>=24&&id<=26?dressTech:dressMusic)(id,head,back);
   if(id>=28&&id<=31)tick=(id<=29?dressHats:dressSpooky)(id,head,back);
   if(id===32||id===33)tick=dressLab(id,head,back);
+  if(id===34||id===36)tick=dressWild(id,head,back);
+  if(id===35)tick=dressPixel(head,back);
+  if(id===38)tick=dressBowl(id,head,back);
   return {head,back,tick,fur:part(spec.fur,peach),rim:part(spec.rim,pink),snout:part(spec.snout,nose)}
  }
  function paint(id){
@@ -9672,7 +10016,9 @@ const wardrobe=(()=>{
   if(worn.back.children.length)body.add(worn.back);
   outfitTint.value.copy(worn.fur.color);
   hide.material.roughness=look.gloss??.68;hide.material.metalness=look.metal??0;
-  hide.geometry=id===20?(gem??=cutGem()):skinGeo;
+  hide.geometry=id===35?worn.back.userData.pixelGeo:id===34?(angular??=angularPig()):id===20?(gem??=cutGem()):skinGeo;
+  muzzle.visible=tail.visible=id!==35;
+  player.scale.setScalar(id===37?.46:1);
   coat.setLook(id);
   for(let i=0;i<2;i++){
    let dark=id===1||id===2&&i===1;
@@ -9680,7 +10026,7 @@ const wardrobe=(()=>{
    for(let node of [eyes[i],previewEyes[i],brow,softEye,spiral])node.traverse(o=>{
     if(o.material===ink||o.material===bright)o.material=dark?bright:ink
    });
-   ears[i].hinge.visible=id!==16;
+   ears[i].hinge.visible=![16,34,35,36,38].includes(id);
    for(let [o,rim] of stalks[i])o.material=rim?worn.rim:dark?(looks[1].model??=create(1)).fur:worn.fur
   }
   muzzle.children[0].material=worn.snout;
