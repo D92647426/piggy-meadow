@@ -7911,6 +7911,8 @@ hide.material.onBeforeCompile=shader=>{
   if(look==21.)base=mix(vec3(.68,.066,.43),vec3(1.,.468,.396),smoothstep(-.62,.31,p.y+.35*p.z));
   if(look==24.&&length(p.yz-vec2(.005,-.115))<.145) discard;
   if(look==25.)base=mix(base,mix(vec3(.42,.014,.45),vec3(.015,.43,.81),smoothstep(-.36,.23,p.y+.36*p.x)),smoothstep(.27,.84,p.z));
+  if(look==29.){float stitch=p.y+.31+.47*p.z; if(stitch<.006)base=mix(vec3(.80,.92,.99),vec3(.19,.56,.77),smoothstep(-.024,-.013,stitch));}
+  ${spookyFabric()}
   vec3 skin=mix(vColor.rgb*base,diffuseColor.rgb*vec3(.54,.416,.248)*vCoat.z,cover.y);
   diffuseColor.rgb=mix(skin,diffuseColor.rgb*vec3(.177,.097,.051)*vCoat.z,cover.x);
  `).replace('#include <roughnessmap_fragment>',`
@@ -9286,6 +9288,235 @@ function dressTech(id,head,back){
  for(let i=0;i<3;i++)orb(pom,i?gold:melon,0,0,0,.016,.088,.016).rotation.z=i*PI/3;
  return t=>{pom.scale.setScalar(.9+.19*sin(19*t));pom.rotation.z=2*t}
 }
+function dressHats(id,head,back){
+ const low=new T.SphereGeometry(1,16,10),cap=group(head,0,.448,.42);
+ const bead=(p,m,x,y,z,w,h,d)=>ball(p,m,x,y,z,w,h,d,low);
+ function ribbon(p,m,coords,w,flat=1){
+  const geo=new T.TubeGeometry(new T.CatmullRomCurve3(coords.map(q=>new V(...q))),24,w,8,false);
+  const obj=mesh(p,geo,m);obj.scale.x=flat;return obj
+ }
+ function plaque(p,m,shape,depth,r){
+  const g=new T.ExtrudeGeometry(shape,{depth,bevelSegments:3,bevelSize:r,bevelThickness:r,curveSegments:10});
+  return mesh(p,g,m)
+ }
+ const cream=matte(0xfffbec),slate=matte(0x282535),strings=[];
+ if(id===28){
+  const inky=matte(0x191722),edge=matte(0x494354),gold=matte(0xe4b469);
+  // Folded silk cap. The arch runs from nape to brow, with raised pleats.
+  const arch=new T.Shape();
+  arch.moveTo(-.252,0);arch.lineTo(-.246,.116);
+  arch.bezierCurveTo(-.215,.419,.214,.419,.26,.093);
+  arch.lineTo(.262,0);arch.closePath();
+  let hat=plaque(cap,slate,arch,.41,.015);
+  hat.rotation.y=PI/2;hat.position.x=-.205;
+  for(let k=-3;k<=3;k++){
+   let seam=[[-.255,.057],[-.239,.17],[-.166,.268],[0,.327],[.146,.282],[.234,.155],[.264,.053]];
+   ribbon(cap,k%2?edge:inky,seam.map(([z,y])=>[.061*k,y,z]),.012)
+  }
+  bead(cap,inky,0,.035,.015,.338,.087,.337);
+  bead(cap,gold,0,.036,.347,.065,.046,.018);
+  bead(cap,cream,0,.036,.358,.047,.034,.013);
+  const beard=group(head,0,-.212,.972);
+  for(let s of [-1,1]){
+   let strand=group(cap,s*.221,.061,-.006);strings.push(strand);
+   const tassel=[[0,0,0],[.103,-.031,-.047],[.234,-.109,-.142],[.332,-.288,-.201],[.373,-.493,-.226]];
+   ribbon(strand,slate,tassel.map(([x,y,z])=>[s*x,y,z]),.021);
+   bead(strand,gold,s*.372,-.49,-.225,.024,.015,.023);
+   ribbon(strand,inky,[[0,0,0],[s*.119,.002,-.03],[s*.234,-.018,-.068],[s*.298,-.008,-.119]],.014)
+  }
+  // Three separate pointed locks, shortened while chewing or pulling.
+  for(let i=-1;i<=1;i++){
+   const coords=[],indices=[],inner=i===0;
+   for(let j=0;j<=18;j++){
+    let t=j/18,w=(inner?.103:.048)*(.04+.96*sin(.86+2.28*t)**.72);
+    for(let k=0;k<14;k++){
+     const a=tau*k/14,b=j*14+k,c=j*14+(k+1)%14;
+     coords.push(i*(.131+.024*sin(t*PI)-.023*t)+.019*t*t+w*cos(a),
+      -.005-(inner?.38:.30)*t,.024+.041*sin(t*4)-.006*t+w*.64*sin(a));
+     if(j<18)indices.push(b,c,b+14,c,c+14,b+14)
+    }
+   }
+   let g=new T.BufferGeometry();
+   g.setAttribute('position',new T.Float32BufferAttribute(coords,3));g.setIndex(indices);g.computeVertexNormals();
+   mesh(beard,g,inner?inky:slate)
+  }
+  let fold=0;
+  return (t,dt,busy)=>{
+   fold=mix(fold,busy||rollTime>=0||hiding?.tuck?1:0,1-Math.exp(-18*dt));
+   beard.scale.y=1-.73*fold;
+   beard.rotation.x=.068*sin(3*t)+fold*.58;
+   beard.rotation.z=.064*sin(4*t);
+   cap.rotation.x=.053+.013*sin(3*t);cap.rotation.z=.021*sin(2*t);
+   for(let s of strings)s.rotation.x=.076*sin(t*4.6+1);
+   cap.scale.y=rollTime>=0?.42:1
+  }
+ }
+ const blue=matte(0x77c3df),snow=matte(0xf5fbff),blush=matte(0xff7594);
+ function heart(p,x,y,z,r){
+  const h=new T.Shape();
+  h.moveTo(0,-.9);h.bezierCurveTo(-1.97,.4,-.57,1.32,0,.56);
+  h.bezierCurveTo(.57,1.32,1.97,.4,0,-.9);
+  let o=plaque(p,blush,h,.11,.042);o.position.set(x,y,z);o.scale.setScalar(r)
+ }
+ cap.position.set(0,.454,.542);
+ bead(cap,snow,0,.044,-.099,.222,.116,.216);
+ for(let border of [true,false]){
+  const h=new T.Shape();
+  h.moveTo(-.191,.011);h.quadraticCurveTo(0,.045,.191,.011);
+  h.lineTo(.257,.165);h.quadraticCurveTo(0,.261,-.257,.165);h.closePath();
+  let band=plaque(cap,border?blue:snow,h,.025,.011);
+  band.position.set(0,border?-.014:.001,border?.078:.098);
+  band.scale.setScalar(border?1:.905);
+  const geom=band.geometry,pos=geom.attributes.position;
+  for(let i=0;i<pos.count;i++)pos.setZ(i,pos.getZ(i)-.85*pos.getX(i)**2);
+  geom.computeVertexNormals()
+ }
+ heart(cap,0,.098,.14,.054);
+ for(let s of [-1,1]){
+  const pocket=group(back,0,0,-.262);
+  pocket.scale.x=s;
+  // Project a rounded pocket and piping onto each flank of the white smock.
+  function pad(y,z,lift){
+   let a=0,b=.65;
+   for(let j=0;j<12;j++){
+    let r=(a+b)*.5;if(skin(r,y,z-.262)>0)b=r;else a=r
+   }
+   return [a+lift,y,z]
+  }
+  let points=[],idx=[];
+  for(let j=0;j<=8;j++){
+   for(let k=0;k<=8;k++){
+    let v=k/4-1,z=.096*v,y=-.274-.012*v-(.142-.041*v*v)*j/8;
+    points.push(...pad(y,z,.008));
+    let a=j*9+k;
+    if(j<8&&k<8)idx.push(a,a+1,a+9,a+1,a+10,a+9)
+   }
+  }
+  let g=new T.BufferGeometry();
+  g.setAttribute('position',new T.Float32BufferAttribute(points,3));g.setIndex(idx);g.computeVertexNormals();
+  mesh(pocket,g,cream);
+  const path=[0,1,2,3,4,5,6,7,8,17,26,35,44,53,62,71,80,79,78,77,76,75,74,73,72,63,54,45,36,27,18,9,0].map(i=>points.slice(i*3,i*3+3));
+  ribbon(pocket,blue,path,.009);
+  const badge=group(pocket,...pad(-.332,0,.019));
+  badge.rotation.order='ZXY';badge.rotation.z=-.68;badge.rotation.y=PI/2;
+  heart(badge,0,0,0,.03)
+ }
+ return t=>{
+  cap.rotation.x=.115+.024*cos(3.5*t);
+  cap.rotation.z=.037*sin(2.7*t);
+  cap.scale.y=rollTime>=0?.6:1
+ }
+}
+function spookyFabric(){
+ return `
+  if(look==30.){
+   // Linen in bind coordinates follows walking skin and stays under the mud layer.
+   vec3 gauze=base;
+   float leg=(1.-smoothstep(-.59,-.37,p.y))*(1.-smoothstep(.12,.24,length(abs(p.xz)-vec2(.274,.53))));
+   float faceMask=smoothstep(.63,.86,p.z);
+   float eyeHole=smoothstep(.076,.102,length(vec2(abs(p.x)-.213,p.y)));
+   for(int band=0;band<4;band++){
+    float w=band==0?2.46*(p.z-.48*p.y+.14*p.x):band==1?2.05*(p.z+.92*p.y-.16*p.x)+.05:3.54*(p.y+.36*p.x+.04*p.z)+.24;
+    if(band==3)w=6.6*(p.y+.12*p.z-.08*p.x)+.09;
+    float a=band==0||band==3?.303:band==1?.183:.209;
+    float d=abs(fract(w)-.5),aa=clamp(fwidth(w)*.65,.008,.165);
+    float bias=band==0?1.:band==1?.946:1.045;
+    float show=band==3?leg:band==2?faceMask:1.-leg;
+    show*=mix(1.,eyeHole,faceMask);
+    float shade=1.-smoothstep(a-.03-aa,a+.029+aa,d);
+    float top=1.-smoothstep(a-aa,a+aa,d);
+    gauze=mix(gauze,gauze*vec3(.58,.51,.48),shade*show);
+    float lip=smoothstep(a-.068-aa,a-.018+aa,d);
+    vec3 cloth=vec3(.969,.772,.474)*(bias-.14*lip+.023*cos(w*31.416));
+    gauze=mix(gauze,cloth,top*show);
+   }
+   base=gauze;
+  }
+ `
+}
+function dressSpooky(id,head,back){
+ const round=new T.SphereGeometry(1,16,12);
+ const bead=(p,m,x,y,z,r,h=r,d=r)=>ball(p,m,x,y,z,r,h,d,round);
+ const brass=new T.MeshStandardMaterial({color:0xffbd52,metalness:.35,roughness:.4});
+ if(id===30){
+  const flax=matte(0xffdfab),edge=matte(0xe6b87f),stitch=matte(0xffedbe);
+  flax.side=edge.side=T.DoubleSide;
+  const ends=[];
+  // A rolled hem with torn threads remains partly tucked under each band.
+  function loose(parent,x,y,z,r,angle,length){
+   const flap=group(parent,x,y,z);flap.rotation.set(.13,r,angle);
+   const geo=new T.PlaneGeometry(.098,length,4,10),pos=geo.attributes.position;
+   for(let j=0;j<pos.count;j++){
+    let f=.5-pos.getY(j)/length;
+    pos.setXYZ(j,pos.getX(j)+.011*sin(f*4),-length*f+.032*(j%2)*f**9,.037*sin(f*4)+.051*f)
+   }
+   geo.computeVertexNormals();mesh(flap,geo,flax);
+   for(const s of [-1,1])tube(flap,edge,[0,.24,.48,.72,1].map(f=>[s*.046+.011*sin(f*4),-length*f,.037*sin(f*4)+.051*f]),.004);
+   ends.push(flap)
+  }
+  loose(head,-.423,.273,.692,-.77,-.38,.322);
+  loose(back,.398,.108,-.647,2.38,-.4,.34);
+  loose(back,.398,.097,-.647,2.41,.34,.27);
+  const knots=eyes.map((eye,i)=>{
+   const g=group(head);g.position.copy(eye.position);g.quaternion.copy(eye.quaternion);
+   for(const s of [-1,1])bead(g,stitch,0,0,.055,.009,.033,.008).rotation.z=s*.74;
+   return g
+  });
+  return t=>{
+   ends.forEach((g,i)=>g.rotation.x=.14+.082*sin(3.9*t+i)+.29*stride*sin(phase*2+i)+.19*airPose);
+   knots.forEach((g,i)=>{
+    g.visible=eyes[i].children[0].visible&&eyes[i].scale.y>.68&&!previewEyes[i].visible;
+    g.scale.setScalar(eyes[i].scale.y)
+   })
+  }
+ }
+ // A little court cap, piped silk panels, a coral finial and a paper charm.
+ const navy=matte(0x23234a),blue=matte(0x474476),plum=matte(0x982c48),red=matte(0xdf3549),jade=matte(0x43d6c0);
+ const cap=group(head,0,.413,.52);
+ function disc(parent,m,r,h,y){
+  return mesh(parent,new T.CylinderGeometry(r,r,h,40),m,0,y,0)
+ }
+ function hem(m,r,y,w){
+  const o=mesh(cap,new T.TorusGeometry(r,w,8,44),m,0,y,0);
+  o.rotation.x=PI/2
+ }
+ bead(cap,navy,0,.067,0,.378,.246,.378);
+ for(let i=0;i<8;i++){
+  const a=i*PI/4;
+  const panel=mesh(cap,new T.SphereGeometry(1,8,10,a+.024,PI/4-.048,0,PI*.48),i%2?navy:blue,0,.067,0);
+  panel.scale.set(.381,.25,.381);
+  tube(cap,plum,Array.from({length:7},(_,k)=>{
+   const b=.2+k*.213;return [-.381*sin(b)*cos(a),.067+.251*cos(b),.381*sin(b)*sin(a)]
+  }),.008)
+ }
+ disc(cap,navy,.417,.091,.069);disc(cap,plum,.421,.049,.068);
+ hem(brass,.416,.112,.009);hem(brass,.416,.023,.01);
+ disc(cap,brass,.081,.032,.315);bead(cap,red,0,.384,0,.079,.068,.079);
+ const charm=group(head,0,.49,.954);
+ const paper=matte(0xffd152),rust=matte(0xd03532);
+ mesh(charm,new T.BoxGeometry(.153,.455,.011),paper,0,-.22,0);
+ const line=(a,b,c,d,w=.011)=>{
+  const bar=mesh(charm,new T.BoxGeometry(w,hypot(c-a,d-b)+.004,.004),rust,(a+c)/2,(b+d)/2,.007);
+  bar.rotation.z=Math.atan2(a-c,d-b)
+ };
+ for(const s of [-1,1])line(s*.066,-.04,s*.066,-.429,.004);
+ for(const y of [-.055,-.413])line(-.052,y,.052,y,.004);
+ for(const y of [-.086,-.133,-.174])line(-.046,y,.046,y);
+ line(-.029,-.317,-.047,-.349);line(.029,-.317,.047,-.349);line(0,-.071,0,-.25);line(-.047,-.219,0,-.262);line(0,-.262,.047,-.219);
+ line(-.047,-.287,.048,-.287);line(0,-.257,0,-.378);line(0,-.378,-.023,-.355);
+ bead(charm,brass,0,.006,.006,.053,.053,.018);bead(charm,jade,0,.006,.024,.035,.035,.017);
+ for(let s of [-1,1]){
+  const fang=mesh(head,new T.ConeGeometry(.029,.087,16),0xfff3d8,s*.126,-.307,faceZ(s*.126,-.29)+.02);
+  fang.rotation.z=PI+s*.15
+ }
+ return (t,dt,busy)=>{
+  const low=rollTime<0?0:T.MathUtils.smoothstep(abs(body.rotation.z),.38,1.45);
+  cap.scale.y=1-.83*low;cap.position.y=.413-.096*low;
+  charm.position.y=.49-.17*low;charm.scale.y=1-.42*low;
+  charm.rotation.x=-.204-.09*stride*(1+sin(phase*2))-.21*airPose-.06*Number(busy);
+  charm.rotation.z=.08+.048*sin(t*2.7)+.16*stride*cos(phase)
+ }
+}
 // Only the active outfit is attached to the player. Reuse meshes between visits.
 const wardrobe=(()=>{
  const looks=[
@@ -9303,9 +9534,11 @@ const wardrobe=(()=>{
   {name:'打碟猪'},{name:'黑客猪'},
   {name:'机械猪',fur:0xcbd2dc,rim:0x63768b,snout:0x997f95,gloss:.37,metal:.22},
   {name:'赛博朋克猪',fur:0x241b52,rim:0xff3491,snout:0xfa367b,gloss:.31,metal:.14},
-  {name:'爆破小猪'},{name:'电锯猪'}
+  {name:'爆破小猪'},{name:'电锯猪'},
+  {name:'诸葛猪'},{name:'护士猪'},
+  {name:'木乃伊猪',fur:0xffb99d,rim:0xdc7181,snout:0xff8390},{name:'僵尸猪',fur:0xade1cf,rim:0x53789b,snout:0xf08da1}
  ];
- const pages=[['经典',0],['头饰',5],['奇幻',10],['光泽',17],['科技',22]];
+ const pages=[['经典',0],['头饰',5],['奇幻',10],['光泽',17],['科技',22],['扮演',28]];
  const bright=ink.clone();bright.color.set(0xfff5db);
  const stalks=ears.map(({hinge})=>{
   const parts=[];hinge.traverse(o=>{if(o.isMesh)parts.push([o,o.material===pink])});return parts
@@ -9326,6 +9559,7 @@ const wardrobe=(()=>{
   if(id===19)tick=coinSlot(back);
   if(id===21)tick=awaken(head,back);
   if(id>=22&&id<=27)tick=(id>=24&&id<=26?dressTech:dressMusic)(id,head,back);
+  if(id>=28&&id<=31)tick=(id<=29?dressHats:dressSpooky)(id,head,back);
   return {head,back,tick,fur:part(spec.fur,peach),rim:part(spec.rim,pink),snout:part(spec.snout,nose)}
  }
  function paint(id){
