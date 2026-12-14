@@ -6684,7 +6684,8 @@ function strikeTree(){
    tree=a;best=along
   }
  }
- if(!tree)return;
+ // A melon, vine or tree already uses the entire attack.
+ if(!tree){boopResident(p,dir);return}
  tree.shake=.85;tree.dir=dir;
  sound(146,65,.125);
  for(let i=0;i<7;i++){
@@ -8277,10 +8278,80 @@ function animatePuff(){
   node.scale.setScalar(star?.21*sin(PI*t)**.5:(.83+.17*cos(a*7))*(1-t*.81))
  })
 }
+// Measure at the resting snout, before the attack clip adds its cosmetic lunge.
+function boopTarget(p,dir){
+ const tip=muzzle.localToWorld(new V(0,0,.078)),cone=cos(25*PI/180);
+ let target,gap=1,nearest=Infinity;
+ for(const pig of herd){
+  const q=pig.root.position,s=pig.root.scale.x,dx=q.x-p.x,dz=q.z-p.z,d=hypot(dx,dz);
+  if(pig.pop||d<.001||d>2.25+1.12*s||dx*dir.x+dz*dir.z<cone*d)continue;
+  // Ground-plane reach also covers piglets whose backs are lower than the snout.
+  if(tip.y<q.y-.08||tip.y>q.y+(pig.plump?1.82:1.30)*s+.35)continue;
+  const u=sin(pig.root.rotation.y),v=cos(pig.root.rotation.y);
+  const side=(tip.x-q.x)*v-(tip.z-q.z)*u,along=(tip.x-q.x)*u+(tip.z-q.z)*v;
+  let surface=Infinity;
+  melonPads((x,a,b,y,r)=>{
+   if(y>.4)surface=min(surface,hypot(side-x*s,along-clamp(along,a*s,b*s))-r*s)
+  },pig);
+  surface=max(0,surface);
+  if(surface>gap||surface===gap&&d>=nearest)continue;
+  // Test the entire approach, not just the gap beyond a possibly clipping nose.
+  if(obstacles.some(o=>{
+   if(!o.rail)return false;
+   const x=o.x-p.x,z=o.z-p.z,t=clamp((dx*x+dz*z)/(d*d));
+   return (x-dx*t)**2+(z-dz*t)**2<(o.r+.12)**2
+  }))continue;
+  target=pig;gap=surface;nearest=d
+ }
+ return target?{target,gap,nearest}:null
+}
+function boopResident(p,dir){
+ const contactInfo=boopTarget(p,dir);
+ if(!contactInfo)return;
+ const {target,gap,nearest}=contactInfo;
+ const root=target.root,s=root.scale.x,contact=gap<=.12;
+ let retreat=contact&&!target.plump?(s<.75?1:.5)*s:0;
+ const x=root.position.x,z=root.position.z,u=(x-p.x)/nearest,v=(z-p.z)/nearest;
+ // Sweep before displacing. Never force a pig through a post or into a neighbour.
+ function limit(point,r){
+  const a=point.x-x,b=point.z-z,along=a*u+b*v,cross=a*v-b*u;
+  if(along>0&&abs(cross)<r)retreat=min(retreat,max(0,along-sqrt(r*r-cross*cross)))
+ }
+ if(retreat){
+  for(const o of obstacles)limit(o,o.r+.75*s);
+  for(const pig of herd)if(pig!==target)limit(pig.root.position,.795*(s+pig.root.scale.x))
+ }
+ if(!target.flinch){
+  const layer=group(root);layer.add(target.torso);
+  const lids=target.eyes.map((eye,i)=>{
+   const mask=previewEyes[i].clone();mask.children[0].material=ink;
+   mask.position.copy(eye.position);mask.visible=false;target.head.add(mask);return mask
+  });
+  target.flinch={layer,lids}
+ }
+ target.boop={start:elapsed,dx:u*retreat,dz:v*retreat,rock:contact&&target.plump}
+}
+function residentReaction(pig,dt){
+ const hit=pig.boop;if(!hit)return null;
+ const t=elapsed-hit.start,{layer,lids}=pig.flinch,clip=previewClips[1];
+ if(t>=clip.seconds){
+  layer.scale.setScalar(1);layer.position.z=0;layer.rotation.set(0,0,0);
+  for(let lid of lids)lid.visible=false;
+  pig.boop=null;return null
+ }
+ const pose=clip.pose(t),f=hit.rock?.26:1;
+ layer.scale.set(1+.42*f*pose.squash,1-f*pose.squash,1+f*pose.stretch);
+ layer.position.z=f*pose.z;
+ layer.rotation.set(f*pose.pitch,0,hit.rock?.078*sin(18*t)*pulse(t,0,.07,.22,.75):pose.bank);
+ const advance=a=>T.MathUtils.smoothstep(a,0,.32);
+ const step=advance(t)-advance(t-dt);
+ return {pose,dx:step*hit.dx,dz:step*hit.dz}
+}
 function walkHerd(dt){
  let full=null;
  for(let pig of herd){
   let {root,goal,torso,head,geo}=pig,p=root.position;
+  const reaction=residentReaction(pig,dt);
   let toX=player.position.x-p.x,toZ=player.position.z-p.z,rangeToPlayer=hypot(toX,toZ);
   // Distinct entry and exit radii avoid flickering at the edge of attention.
   const near=rangeToPlayer<(pig.nearPlayer?4.6:3.65);
@@ -8307,7 +8378,7 @@ function walkHerd(dt){
   if(returning||visit||pig.depart>elapsed)pig.watching=false;
   let seeking=pig.target,following=!visit&&!seeking&&(pig.reserving||pig.followUntil>elapsed&&!pig.snack);
   let hesitating=seeking&&pig.seekTime<pig.pauseBeforePickup;
-  let staying=returning||visit||following||pig.watching||pig.snack||seeking;
+  let staying=reaction||returning||visit||following||pig.watching||pig.snack||seeking;
   if(!staying)pig.wait-=dt;
   if(!staying&&pig.wait<=0&&hypot(goal.x-p.x,goal.z-p.z)<.12)wander(pig);
   let dest=returning?yard:visit?(visit.route?.at(-1)||visit.spot):seeking?seeking.g.position:following?player.position:goal;
@@ -8322,6 +8393,7 @@ function walkHerd(dt){
   else aim=pig.restYaw??root.rotation.y;
   let gap=Math.atan2(sin(aim-root.rotation.y),cos(aim-root.rotation.y));
   let turn=clamp(gap*(1-Math.exp(-dt*(pig.watching?4.8:7))),-3.2*dt,3.2*dt);
+  if(reaction)turn=0;
   root.rotation.y+=turn;
   let lead=pig.watching?clamp((gap-turn)*.79,-.3,.3):clamp(gap*.12,-.12,.12);
   head.rotation.y=mix(head.rotation.y,lead,1-Math.exp(-16*dt));
@@ -8337,7 +8409,7 @@ function walkHerd(dt){
   if(returning){
    speed=2.42*max(0,cos(gap));dx=sin(aim)*d;dz=cos(aim)*d
   }
-  if(hesitating)speed=0;
+  if(hesitating||reaction)speed=0;
   if(seeking&&!hesitating&&d<reach+.14*root.scale.x+.08&&abs(gap)<.32){
    pig.lower+=dt;
    if(pig.lower>=.19)takeFood(pig)
@@ -8345,6 +8417,7 @@ function walkHerd(dt){
   nibble(pig,dt);
   if(pig.plump&&pig.feeds===GIANT_MEALS){full=pig;continue}
   let x=p.x+dx/(d||1)*speed*dt,z=p.z+dz/(d||1)*speed*dt;
+  if(reaction){x=clamp(x+reaction.dx,-149,149);z=clamp(z+reaction.dz,-149,149)}
   let blocked=false;
   function avoid(q,r){
    let a=x-q.x,b=z-q.z,l=hypot(a,b);
@@ -8411,6 +8484,16 @@ function walkHerd(dt){
    eye.children[0].visible=!visible;
    eye.scale.y=visible?1:pig.chomp>.65?.12:clamp(abs(pig.blink+.06)*18,.09,1)
   }
+  if(reaction){
+   const {eyes:lid,flap,tail:sway}=reaction.pose;
+   pig.curl.rotation.x+=sway;
+   for(let i=0;i<2;i++){
+    const eye=pig.eyes[i];
+    pig.ears[i].rotation.x-=flap;
+    if(eye.coil)eye.coil.visible=false;
+    setLid(i,lid,eye,pig.flinch.lids[i])
+   }
+  }
   let footSwing=footArc(bob)*(pig.plump?.52:1)*w*(1+.21*gallop);
   let pos=geo.attributes.position,norm=geo.attributes.normal,base=pig.source.attributes.normal.array;
   let pigRest=pig.bind,pigWeights=pig.weights;
@@ -8420,6 +8503,11 @@ function walkHerd(dt){
    pos.array[k]=x0*c+z0*s;
    pos.array[k+1]=pigRest[k+1]+leg*(w*((.127+.041*gallop)*max(0,lift*dir)-.033+.039*cos(2*t)-.04*bob*x0)+z0*pig.tilt);
    pos.array[k+2]=z0*c-x0*s+leg*footSwing*dir;
+   if(reaction&&leg){
+    const f=pig.boop.rock?.26:1;
+    pos.array[k+1]+=f*leg*reaction.pose.pitch*z0;
+    pos.array[k+2]+=f*leg*reaction.pose.brace*(z0>0?.235:.203)
+   }
    norm.array[k]=base[k]*c+base[k+2]*s;
    norm.array[k+2]=base[k+2]*c-base[k]*s
   }
@@ -10372,6 +10460,9 @@ function melonLungeScale(z,stretch,lift,pitch,squash){
    scale=min(scale,room/(z+front*stretch))
   })
  }
+ // Keep the lunge out of a nearby resident before the recoil starts.
+ const other=boopTarget(p,forward());
+ if(other)scale=min(scale,(other.gap+.025)/(z+stretch));
  return max(0,scale)
 }
 function playPreview(dt){
@@ -10415,8 +10506,8 @@ function playPreview(dt){
  if(rays>0)drawBurst(t,rays);
  return 0
 }
-function setLid(i,lid){
-  let eye=eyes[i],mask=previewEyes[i],amount=abs(lid);
+function setLid(i,lid,eye=eyes[i],mask=previewEyes[i]){
+  let amount=abs(lid);
   mask.visible=amount>.4;eye.children[0].visible=!mask.visible;
   mask.quaternion.copy(eye.quaternion);
   mask.rotateZ((i?1:-1)*lid*.51);
