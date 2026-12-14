@@ -6749,8 +6749,9 @@ function dropApple(tree){
 }
 const flutter=[];
 function strikeTree(attack){
- if(airborne)return false;
  const p=player.position,dir=attack?.dir??forward();
+ // Airborne strikes use the real snout height. Keep tree and melon hits on the ground.
+ if(airborne)return !!attack?.boosted&&boopResident(p,dir,attack);
  let tree=null,best=Infinity;
  if(strikeMelon(p,dir))return true;
  for(let a of woodland){
@@ -7534,8 +7535,8 @@ const windup=(()=>{
  hud.append(cue);
  const text=cue.firstElementChild,fill=cue.lastElementChild.firstElementChild;
  let source=null,start=0;
- function free(){
-  return wheel.hidden&&!document.hidden&&!hiding&&rollTime<0&&!bed.load&&!airborne&&
+ function free(allowAir=false){
+  return wheel.hidden&&!document.hidden&&!hiding&&rollTime<0&&!bed.load&&(!airborne||allowAir)&&
    !pulling&&!preview&&!pendingPreviews.length&&chargeStart===null&&!down
  }
  function cancel(){
@@ -7546,13 +7547,9 @@ const windup=(()=>{
   button.classList.remove('pressed','full')
  }
  function begin(id){
-  if(source!==null||standUp()||!free())return;
+  if(source!==null||standUp()||!free(elapsed<boostUntil))return;
   crouch.cancel();
-  if(elapsed<boostUntil){
-   const speed=travelVelocity.dot(forward());
-   requestPreview(0,{heavy:true,power:1.6+.15*clamp(speed/(6.8*boostRule.factor)),charge:0,boosted:true});
-   return
-  }
+  if(elapsed<boostUntil){requestPreview(0);return}
   source=id;start=performance.now()
  }
  function update(dt=0){
@@ -8512,7 +8509,7 @@ function boopResident(p,dir,attack={},contactInfo=boopTarget(p,dir)){
  const power=clamp(attack.power??1,1,1.75),heavy=!!attack.heavy;
  const extra=heavy?max(.2,(power-1)/.75):0;
  const small=s<.75,rock=!!target.plump;
- let retreat=contact&&!rock?(small?1:.5)*s*(1+extra*(small?.9:.7)):0;
+ let retreat=contact&&!rock?2.25*(small?1:.5)*s*(1+extra*(small?.9:.7)):0;
  // Keep the world impulse along the actual strike. Project it into the pig's yaw frame once.
  const x=root.position.x,z=root.position.z,len=hypot(dir.x,dir.z)||1,u=dir.x/len,v=dir.z/len;
  const c=cos(root.rotation.y),a=sin(root.rotation.y);
@@ -8661,6 +8658,7 @@ function walkHerd(dt){
   if(returning||following||visit){
    // Separation may redirect a follower, but never snap it across the scene.
    let delta=hypot(x-p.x,z-p.z),limit=7.65*dt;
+   if(reaction)limit=max(limit,hypot(reaction.dx,reaction.dz));
    if(delta>limit){x=mix(p.x,x,limit/delta);z=mix(p.z,z,limit/delta)}
    speed=min(delta,limit)/max(.001,dt)
   }
@@ -10798,6 +10796,10 @@ function requestPreview(index,attack=null){
   meals.length=0;boostUntil=elapsed+boostRule.duration;boostStatus()
  }
  if(index===0){
+  if(elapsed<boostUntil){
+   const speed=travelVelocity.dot(forward());
+   attack={heavy:true,power:1.6+.15*clamp(speed/(6.8*boostRule.factor)),charge:0,boosted:true}
+  }else if(airborne){button.blur();return}
   attack=attack??{power:1,heavy:false,boosted:false,charge:0};
   if(attack.heavy&&!attack.boosted){
    // The charge locks in at release, independently of camera yaw.
