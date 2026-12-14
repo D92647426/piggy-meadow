@@ -61,6 +61,10 @@ body{touch-action:none;overscroll-behavior:none;-webkit-user-select:none;-webkit
 }
 @media(max-width:345px){#previews button{padding:0 7px}}
 #previews svg{display:none}
+#previews #roll::before{display:none}
+#previews #roll svg{display:block;width:17px;fill:none;stroke:currentColor;stroke-linecap:round;stroke-linejoin:round;stroke-width:2.4}
+#roll[aria-disabled=true]:not(.playing){opacity:.55;cursor:default}
+#pad #roll.playing{background:#fff2be;color:#684728}
 #pad .playing{background:#fff2be;color:#354727}
 #pad #attack,#pad #power{bottom:calc(var(--unit) + 12px);right:0}
 #pad #power{right:calc(var(--unit) + 13px)}
@@ -81,7 +85,7 @@ body{touch-action:none;overscroll-behavior:none;-webkit-user-select:none;-webkit
 <div id="pad">
  <div id="stick"><div id="nub"></div></div>
  <button id="dash" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="m5 5 7 7-7 7m8-14 7 7-7 7"/></svg>疾跑</button>
- <button id="roll" hidden><svg viewBox="0 0 24 24"><path d="M20 10a8 8 0 1 0-1 7M20 4v6h-6"/></svg>打滚</button>
+ <button id="roll" title="打滚 R"><svg viewBox="0 0 24 24"><path d="M20 10a8 8 0 1 0-1 7M20 4v6h-6"/></svg>打滚</button>
  <button id="hop"><svg viewBox="0 0 24 24"><path d="M12 17V3m-7 7 7-7 7 7M4 21h16"/></svg>跳跃</button>
  <button id="use" hidden><svg viewBox="0 0 24 24"><path d="M3 21Q7 3 14 10T3 21M15 8l1-5m0 5 5-5m-5 6 5-1M7 13l2 2"/></svg><span id="verb"></span></button>
  <button id="toss" hidden><svg viewBox="0 0 24 24"><path d="M3 17Q7 1 20 9m-6 2 7-1-3-7M3 21h5"/></svg>丢出</button>
@@ -4819,10 +4823,37 @@ const tracks=(()=>{
  }
  return {put,fade,batch,get count(){return count}}
 })();
+// Pigment stays on the same vertices when the torso bends and the legs kick.
+// Sample only at landings and side contacts, keeping the hoof print tint separate.
+function stainBack(wet,side){
+ const actor=player.userData;
+ const key=wet?'wetSpots':'dustSpots',part=side===0?1:side>0?2:4;
+ if(actor[key]&part)return;
+ actor[key]=(actor[key]||0)|part;
+ if(!actor.clean)actor.clean=skinGeo.attributes.color.array.slice();
+ if(!actor.stained)actor.stained=actor.clean.slice();
+ const tint=actor.stained,smooth=T.MathUtils.smoothstep;
+ for(let i=0;i<rest.length;i+=3){
+  let x=rest[i],y=rest[i+1],z=rest[i+2];
+  if(y<-.5||z>.94)continue;
+  let contact=side?x*side+.24*y:y;
+  let coverage=smooth(contact,.02,.32)*(1-smooth(z,.64,.94));
+  if(!coverage)continue;
+  let u=side?y:x,k=wet?0:2.3;
+  let swirl=sin(11*u+2.3*sin(7*z+k))+cos(12*z+1.7*sin(6*u+k))
+   +.48*sin(24*z-17*u+k)+.26*cos(38*u+31*z);
+  let opacity=smooth(swirl,wet?-1.04:-.49,wet?-.53:.26)*coverage;
+  let shade=.97+.1*sin(6*u+11*z);
+  let red=(wet?.145:.52)*shade,green=(wet?.083:.395)*shade,blue=(wet?.055:.238)*shade;
+  if(!wet&&tint[i]<red)continue;
+  tint[i]=mix(tint[i],red,opacity);tint[i+1]=mix(tint[i+1],green,opacity);tint[i+2]=mix(tint[i+2],blue,opacity)
+ }
+ coatFeet(actor,actor.muddy||0)
+}
 function coatFeet(actor,amount){
  let geo=actor.geo||skinGeo,base=actor.bind||rest,tint=geo.attributes.color;
  if(!actor.clean)actor.clean=tint.array.slice();
- let raw=actor.clean;
+ let raw=actor.stained||actor.clean;
  for(let i=0;i<raw.length;i+=3){
   let y=base[i+1],x=base[i],z=base[i+2];
   let weight=amount*(1-T.MathUtils.smoothstep(y+.025*sin(x*33+z*28),-.67,-.48));
@@ -4833,7 +4864,10 @@ function coatFeet(actor,amount){
 function trackFeet(actor,root,travel,s){
  let p=root.position;
  if(pond(p.x,p.z)<.92){
-  if(actor.muddy){actor.muddy=0;actor.trackStep=0;coatFeet(actor,0)}
+  if(actor.muddy||actor.stained){
+   actor.stained=null;actor.wetSpots=actor.dustSpots=0;
+   actor.muddy=0;actor.trackStep=0;coatFeet(actor,0)
+  }
   return
  }
  if(mudRadius(p.x,p.z)<.95){
@@ -4867,11 +4901,15 @@ function mudSteps(actor,root,speed,dt,scale){
  sprayFan(foot,root.rotation.y+PI-actor.side*.62,force,speed>4?8:4,.62);
  if(root===player)sound(350,95,.078,true,.032)
 }
-function inMud(){return !airborne&&!onRock&&mudRadius(player.position.x,player.position.z)<.86}
+let rollSurface='grass';
+function canRoll(){
+ return !hiding&&!airborne&&!onRock&&!bed.load&&rollTime<0&&!pulling&&chargeStart===null&&!preview&&!pendingPreviews.length
+}
 function roll(){
- if(hiding)return;
- if(!inMud()||rollTime>=0||pulling||chargeStart!==null)return;
+ if(!canRoll())return;
  if(!active)ready();
+ let {x,z}=player.position;
+ rollSurface=pond(x,z)<.92?'water':mudRadius(x,z)<.95?'mud':penEdge(x,z)<.5?'earth':'grass';
  rollTime=0;down=false;chew=0;turnRate=0
 }
 // Detect immersion rather than horizontal overlap during a jump.
@@ -4928,7 +4966,7 @@ function rollAngle(t){
  }
  return 0
 }
-function rollSkin(t,back,press,tuck){
+function rollSkin(t,back,press,tuck,slopeX,slopeZ){
  const smooth=T.MathUtils.smoothstep;
  const swipe=u=>smooth(u,.82,1.09)-1.93*smooth(u,1.28,1.55)+1.88*smooth(u,1.8,2.06)-.95*smooth(u,2.22,2.43);
  let swing=swipe(t),hind=swipe(t-.087);
@@ -4940,6 +4978,8 @@ function rollSkin(t,back,press,tuck){
  hipPivot.rotation.z=rearTwist;
  body.updateMatrix();
  const m=body.matrix.elements;
+ // Height relative to the local tangent of the hill, in torso coordinates.
+ const nxUp=m[1]-slopeX*m[0]-slopeZ*m[2],nyUp=m[5]-slopeX*m[4]-slopeZ*m[6],nzUp=m[9]-slopeX*m[8]-slopeZ*m[10];
  let bottom=Infinity;
  let legs=[];
  for(let j=0;j<4;j++){
@@ -4969,20 +5009,39 @@ function rollSkin(t,back,press,tuck){
   let ct=cos(twist),st=sin(twist);
   u+=.054*smooth(-y,.02,.42)*back*(mix(hind,swing,along)-shift);
   let rx=u*ct-v*st,ry=u*st+v*ct;
-  let heightY=m[1]*rx+m[5]*ry+m[9]*w;
-  // Compress the loaded side along the mud normal, not a fixed strip of back.
+  let heightY=nxUp*rx+nyUp*ry+nzUp*w;
+  // Compress the side bearing the weight along the surface normal.
   let load=smooth(-heightY,.33,.565)*back;
   let flatten=load*(.041+.013*press+.009*abs(shift));
-  rx+=m[1]*flatten;ry+=m[5]*flatten;w+=m[9]*flatten;
-  bottom=min(bottom,m[1]*rx+m[5]*ry+m[9]*w);
+  rx+=nxUp*flatten;ry+=nyUp*flatten;w+=nzUp*flatten;
+  bottom=min(bottom,nxUp*rx+nyUp*ry+nzUp*w);
   xyz[i]=rx;xyz[i+1]=ry;xyz[i+2]=w;
   norm[i]=nx*ct-ny*st;norm[i+1]=nx*st+ny*ct;norm[i+2]=baseNormals[i+2]*c-baseNormals[i]*s
  }
  // Solve the root height from the posed surface so the back never hovers.
  let immersion=.012+back*(.005+.01*abs(shift)+.015*press);
- let support=-bottom-immersion+back*.22*clamp((mudY-height(player.position.x,player.position.z))/.325);
+ let liquid=rollSurface==='mud'||rollSurface==='water';
+ let support=-bottom-immersion+slopeX*body.position.x+slopeZ*body.position.z;
+ if(liquid)support+=back*.22*clamp((mudY-player.position.y)/.325);
  body.position.y=t>.23&&t<.76?max(support,body.position.y):support;
  skinGeo.attributes.position.needsUpdate=skinGeo.attributes.normal.needsUpdate=true
+}
+function rollContact(at,power){
+ const p=new V(body.position.x,0,body.position.z).applyQuaternion(player.quaternion).add(player.position);
+ const wet=rollSurface==='mud';
+ if((wet||rollSurface==='earth')&&(at===.76||at===1.12||at===1.61))stainBack(wet,at===.76?0:at===1.12?1:-1);
+ if(wet){splash(p,power,at===.76);return}
+ if(rollSurface==='water'){
+  waveAt(p,1.35*power);
+  for(let side of [-1,1]){
+   let a=heading+side*PI/2;
+   sprayFan(p,a,power,at===.76?16:7,.94,true)
+  }
+  sound(530,220,.1,true,.065)
+ }else if(rollSurface==='earth'){
+  p.y=height(p.x,p.z)+.09;
+  burst(p,0xd1a069,at===.76?9:4)
+ }
 }
 function rollPose(dt){
  const end=rollKeys.at(-1)[0];
@@ -5002,16 +5061,24 @@ function rollPose(dt){
  body.position.x=-entry+.268*(1-fling)*ease(t,1.135,1.205)+.362*ease(t,2.22,3.43);
  body.position.z=.045*back*(weightShift(t-.07)-fling);
  body.position.y=mix(.798,.49,up)+lift;
- rollSkin(t,back,hit,tuck);
+ let sx=0,sz=0;
+ if(rollSurface==='grass'){
+  const {x,z}=player.position,c=.55*cos(heading),s=.55*sin(heading);
+  sx=(height(x+c,z-s)-height(x-c,z+s))/1.1;
+  sz=(height(x+s,z+c)-height(x-s,z-c))/1.1;
+  body.rotation.x-=Math.atan(sz);
+  body.rotation.z+=Math.atan(sx)*(1-tuck)
+ }
+ rollSkin(t,back,hit,tuck,sx,sz);
  blob.position.x=body.position.x;blob.position.z=body.position.z;
  soft.opacity=1/(1+2.5*lift);
  rollFlight=up>0&&up<1?(-.308+2.14*(1-2*up))/.53:0;
  if(prev<.23&&t>=.23)verticalKick(3.46);
  if(prev<.76&&t>=.76)verticalKick(-4.62);
  for(let [at,power] of [[.23,.43],[.76,1.09],[1.12,.58],[1.61,.7],[2.11,.65],[2.66,.44]]){
-  if(prev<at&&t>=at)splash(new V(body.position.x,0,body.position.z).applyQuaternion(player.quaternion).add(player.position),power,at===.76)
+  if(prev<at&&t>=at)rollContact(at,power)
  }
- if(prev<2.88&&t>=2.88){
+ if(rollSurface==='mud'&&prev<2.88&&t>=2.88){
   let hoof=new V(body.position.x+.32,0,.48).applyQuaternion(player.quaternion).add(player.position);
   waveAt(hoof,.43);sprayFan(hoof,heading,.36,6,1.2)
  }
@@ -5167,7 +5234,7 @@ const farmBox=new T.BoxGeometry(),homeBloom=new T.IcosahedronGeometry(1,1);
 function farmPart(geo,c,x,y,z,w,h,d,ry=0,rz=0,rx=0){
  dummy.position.set(x,y,z);dummy.scale.set(w,h,d);dummy.rotation.set(rx,ry,rz,'YXZ');dummy.updateMatrix();
  if(!batches.has(geo))batches.set(geo,[]);
- batches.get(geo).push([dummy.matrix.clone(),color(c)])
+ let part=[dummy.matrix.clone(),color(c)];batches.get(geo).push(part);return part
 }
 function postObstacle(x,z,r,h,rail=false){obstacles.push({x,z,r,h,rail})}
 // Round over the long edges of the timbers, without moving the rails or gates.
@@ -5182,9 +5249,9 @@ function fence(x,z,u,v,count){
  let n=hypot(u,v),angle=Math.atan2(-v,u);
  for(let i=0;i<=count;i++){
   let a=x+u*i/count,b=z+v*i/count,y=height(a,b),end=i===0||i===count;
-  farmPart(upright,i%2?0xb57044:0xaa643c,a,y+.52,b,.24,end?1.42:1.24,.24,angle);
-  farmPart(upright,0xffd28b,a,y+(end?1.22:1.13),b,.284,.105,.284,angle);
-  for(let level of [.37,.88])farmPart(peg,0x73432c,a,y+level,b,.04,.255,.04,angle,0,PI/2);
+  let post=farmPart(upright,i%2?0xb57044:0xaa643c,a,y+.52,b,.24,end?1.42:1.24,.24,angle);
+  post.fittings=[farmPart(upright,0xffd28b,a,y+(end?1.22:1.13),b,.284,.105,.284,angle)];
+  for(let level of [.37,.88])post.fittings.push(farmPart(peg,0x73432c,a,y+level,b,.04,.255,.04,angle,0,PI/2));
   if(!i)continue;
   let dy=y-height(a-u/count,b-v/count);
   for(let level of [.37,.88])farmPart(plank,level>.5?0xdf9756:0xd4884f,a-u/count/2,y+level-dy/2,b-v/count/2,hypot(n/count,dy),.195,.135,angle,Math.atan2(dy,n/count))
@@ -5308,7 +5375,7 @@ ball(chime,0xe1872a,0,-.086,0,.082,.118,.082);
 let hiding=null;
 function nearbyHay(){
  if(hiding)return hiding.pile;
- if(held||airborne||onRock||rollTime>=0||pulling||preview)return null;
+ if(held||airborne||onRock||rollTime>=0||pulling||preview||pendingPreviews.length)return null;
  let p=player.position;
  return haystacks.find(pile=>{
   let dx=pile.x-p.x,dz=pile.z-p.z,d2=dx*dx+dz*dz;
@@ -5338,7 +5405,8 @@ function useHay(pile){
  }
  hiding={pile,patch,u,v,d,angle:heading,turn:Math.atan2(sin(toward),cos(toward)),sign:sin(pan)<0?-1:1,
   pan:Math.atan2(sin(pan),cos(pan)),tilt:.16-pitch,t:0,leave:0,focus:0,opening:0,orbit:0,out:false};
- stride=turnRate=bend=bracePull=dipPull=airPose=0;down=false;pendingPreviews.length=0;
+ runVelocity.setScalar(0);
+ stride=turnRate=bend=bracePull=dipPull=airPose=0;down=false;
  sound(1080,0,.35,true,.052)
 }
 function hidePose(dt){
@@ -5597,12 +5665,12 @@ function springBed(p,dt,hit){
  flexBed(dip);p.y=bed.y-dip;
  if(!down&&u===0){
   let extra=bed.age-bed.down-bed.up;
-  bed.load=0;airborne=true;verticalSpeed=bed.exit-18*extra;
+  bed.load=0;airborne=true;trampolineFlight=true;verticalSpeed=bed.exit-18*extra;
   p.y+=extra*(bed.exit-9*extra);verticalKick(bed.exit);
   sound(270,740,.2)
  }
 }
-const treesNear=[];
+const treesNear=[],sightParts=[];
 for(let [g,all] of batches){
  // Group foliage by location to cull distant and offscreen stands.
  let cells=new Map();
@@ -5614,11 +5682,164 @@ for(let [g,all] of batches){
   o.material.onBeforeCompile=shader=>{shader.fragmentShader=shader.fragmentShader.replace('#include <fog_fragment>',T.ShaderChunk.fog_fragment.replaceAll('fogDensity','(.42 * fogDensity)'))};
   o.material.customProgramCacheKey=()=> 'pink-blossom'
  }
- items.forEach(([m,c],i)=>{o.setMatrixAt(i,m);o.setColorAt(i,c);if(items[i].dynamic)Object.assign(items[i],{batch:o,slot:i})});scene.add(o);o.castShadow=o.receiveShadow=true;
+
+ if(!g.boundingSphere)g.computeBoundingSphere();
+ items.forEach((part,i)=>{
+  let [m,c]=part;
+  o.setMatrixAt(i,m);o.setColorAt(i,c);
+  let radius=g.boundingSphere.radius*m.getMaxScaleOnAxis();
+  if(g===trunk&&Math.hypot(m.elements[0],m.elements[1],m.elements[2])<.05||radius<.105){
+   if(part.dynamic)Object.assign(part,{batch:o,slot:i});return
+  }
+  sightParts.push(Object.assign(part,{batch:o,slot:i,radius}))
+ });
+ scene.add(o);o.castShadow=o.receiveShadow=true;
  if(g!==pebble){o.computeBoundingSphere();o.beacon=g===homeBloom;treesNear.push(o)}
  }
 }
 batches.clear();
+// Keep the camera at the requested distance. Only geometry crossed by the
+// sight lines to the visible pig is ghosted; neighbouring instances stay solid.
+const sightLines=(()=>{
+ const targets=[[0,0,0],[0,0,.86],[0,0,-.79],[0,.42,0],[0,-.39,0]];
+ for(let side of [-1,1]){
+  for(let z of [-.49,0,.49])targets.push([side*.454,0,z]);
+  for(let y of [-.264,.264])targets.push([side*.355,y,0]);
+  for(let z of [-.49,.49])targets.push([side*.26,.39,z])
+ }
+ const rays=targets.map(()=>new T.Raycaster()),probe=new T.Mesh(undefined,new T.MeshBasicMaterial({side:T.DoubleSide}));
+ const centre=new V(),hits=[],zero=new T.Matrix4().makeScale(0,0,0);
+ const active=new Map(),originals=new Map();
+ const arm=new T.Line3(camera.position,centre),nearest=new V(),bound=new V();
+ function close(pos,radius){
+  return arm.closestPointToPoint(pos,true,nearest).distanceToSquared(pos)<(radius+.91)**2
+ }
+ // Use the actual post, branch, boulder or canopy, not the bounds of a whole
+ // InstancedMesh. A cast ends at the pig instead of extending behind it.
+ function cuts(geo,matrix){
+  probe.geometry=geo;probe.matrixWorld.copy(matrix);
+  for(let ray of rays){
+   probe.raycast(ray,hits);
+   if(hits.length){hits.length=0;return true}
+  }
+  return false
+ }
+ // Lightweight ellipsoids avoid casting against every animated skin triangle.
+ const inv=new T.Matrix4(),start=new V(),end=new V(),segment=new V();
+ function crossesBody(matrix,w,h,d,y=0){
+  inv.copy(matrix).invert();
+  let m=inv.elements;
+  for(let i=0;i<16;i+=4){m[i]/=w;m[i+1]/=h;m[i+2]/=d}
+  m[13]-=y/h;
+  start.copy(camera.position).applyMatrix4(inv);
+  for(let {ray,far} of rays){
+   ray.at(far,end).applyMatrix4(inv);
+   segment.subVectors(end,start);
+   let t=clamp(-start.dot(segment)/(segment.lengthSq()||1));
+   if(end.copy(start).addScaledVector(segment,t).lengthSq()<1)return true
+  }
+  return false
+ }
+ function setPart(part,matrix){
+  part.batch.setMatrixAt(part.slot,matrix);part.batch.instanceMatrix.needsUpdate=true
+ }
+ function mark(owner){
+  let state=active.get(owner);
+  if(!state){
+   state={opacity:1,materials:new Map()};active.set(owner,state);
+   if(owner.batch){
+    // Move this one draw instance to an independently blended mesh. Keep its
+    // live pose so shaking the tree and dropping fruit still work mid-fade.
+    let proxy=new T.Mesh(owner.batch.geometry,owner.batch.material);
+    proxy.matrixAutoUpdate=false;proxy.matrixWorldNeedsUpdate=true;proxy.matrix.copy(owner.pose||owner[0]);
+    proxy.castShadow=proxy.receiveShadow=true;
+    scene.add(proxy);state.proxy=proxy;setPart(owner,zero)
+   }
+  }
+  state.hit=true;
+  if(owner.fittings)for(let fitting of owner.fittings)mark(fitting)
+ }
+ function testNode(node,radius){
+  if(!close(node.position,radius))return;
+  node.updateWorldMatrix(true,true);
+  let hit=false;
+  node.traverseVisible(m=>{
+   if(!hit&&m.isMesh&&m.material!==outlineMat&&cuts(m.geometry,m.matrixWorld))hit=true
+  });
+  if(hit)mark(node)
+ }
+ function update(dt){
+  for(let [mesh,material] of originals)mesh.material=material;
+  originals.clear();
+  body.updateWorldMatrix(true,false);
+  for(let i=0;i<rays.length;i++){
+   let r=rays[i],target=centre.fromArray(targets[i]).applyMatrix4(body.matrixWorld);
+   r.ray.origin.copy(camera.position);
+   r.ray.direction.subVectors(target,camera.position);
+   r.far=r.ray.direction.length();r.near=camera.near;
+   r.ray.direction.normalize()
+  }
+  centre.set(0,0,0).applyMatrix4(body.matrixWorld);
+  let reach=centre.distanceTo(camera.position)+1.5;
+  for(let part of sightParts){
+   if(part.removed||!part.batch.visible)continue;
+   let matrix=part.pose||part[0],e=matrix.elements;
+   let x=e[12]-centre.x,y=e[13]-centre.y,z=e[14]-centre.z;
+   if(x*x+y*y+z*z>(reach+part.radius)**2)continue;
+   if(close(bound.setFromMatrixPosition(matrix),part.radius)&&cuts(part.batch.geometry,matrix))mark(part)
+  }
+  for(let pig of herd)if(pig.root.visible){
+   let torso=pig.torso;torso.updateWorldMatrix(true,false);
+   if(pig.plump?crossesBody(torso.matrixWorld,.876,.835,.91,.148):crossesBody(torso.matrixWorld,.59,.56,1.01))mark(pig.root)
+  }
+  // Preserve the intentional cover of a pig hiding inside its own haystack.
+  for(let pile of haystacks)if(hiding?.pile!==pile){
+   let m=pile.mound;m.updateWorldMatrix(true,false);
+   if(close(bound.copy(m.position).setY(m.position.y+pile.h*.47),pile.r+.65)&&cuts(m.geometry,m.matrixWorld))mark(m)
+  }
+  for(let node of [fabric,bedRing,targetRing,bell])testNode(node,2.12);
+  for(let o of roots)if(o.g.visible&&o.g.parent===scene&&o!==pulling)testNode(o.g,.84);
+  for(let o of wholeMelons)if(o.g.visible&&o.g.position.distanceToSquared(centre)<(reach+o.r)**2){
+   o.g.updateWorldMatrix(true,false);
+   if(crossesBody(o.g.matrixWorld,o.r,o.r,o.r))mark(o.g)
+  }
+  for(let [owner,state] of active){
+   // Dense crowns can overlap in projection. Keep their combined tint light.
+   let target=state.hit?.21:1;
+   if(state.hit&&state.proxy&&(owner.batch.geometry===homeBloom||owner.dynamic&&owner.batch.geometry===crown))target=.14;
+   state.opacity=mix(state.opacity,target,1-Math.exp(-(state.hit?32:19)*dt));
+   state.hit=false;
+   if(owner.removed||(!state.proxy&&owner.parent!==scene)||(state.opacity>.993&&target===1)){
+    if(state.proxy){scene.remove(state.proxy);if(!owner.removed)setPart(owner,owner.pose||owner[0])}
+    for(let mat of state.materials.values())mat.dispose();
+    active.delete(owner);continue
+   }
+   let root=state.proxy||owner;
+   // Blend nearer limbs and leaves first to reduce double tinting.
+   if(state.proxy)root.renderOrder=-1/(1+bound.setFromMatrixPosition(root.matrix).distanceTo(camera.position));
+   root.traverseVisible(node=>{
+    if(!node.isMesh)return;
+    let mat=node.material,ghost=state.materials.get(mat);
+    if(!ghost){
+     ghost=mat.clone();ghost.onBeforeCompile=mat.onBeforeCompile;ghost.customProgramCacheKey=mat.customProgramCacheKey;
+     if(state.proxy)ghost.color.copy(owner[1]);
+     ghost.transparent=true;if(mat.side===T.FrontSide)ghost.side=T.DoubleSide;ghost.forceSinglePass=true;
+     state.materials.set(mat,ghost)
+    }
+    originals.set(node,mat);
+    ghost.opacity=state.opacity*mat.opacity;node.material=ghost
+   })
+  }
+ }
+ function pose(part,matrix,removed){
+  part.removed=removed;
+  (part.pose||(part.pose=new T.Matrix4())).copy(matrix);
+  let proxy=active.get(part)?.proxy;
+  if(proxy){proxy.matrix.copy(matrix);proxy.matrixWorldNeedsUpdate=true}
+  else setPart(part,matrix)
+ }
+ return {update,pose}
+})();
 // Camera-local meadow blades, curved by travelling gusts.
 const blade=new T.BufferGeometry();
 blade.setAttribute('position',new T.Float32BufferAttribute([-.5,0,0,.5,0,0,-.25,.58,.09,.25,.58,.09,.2,1,.29],3));
@@ -5750,6 +5971,7 @@ const leafCluster=[
  carrotLeaf(.312,.225,.07,0x78bd51,.21)
 ];
 let roots=[],held=null,focus=null,pulling=null,pull=0,chew=0,bite=0,kick=0,hint=0,respawns=[];
+const sproutRest=new T.Quaternion();
 function plant(x,z){
  let g=group(),root=mesh(g,portions[0].geo,orange);g.position.set(x,height(x,z)-.035+portions[0].center,z);
  let leaves=group(g,0,.25);
@@ -5906,18 +6128,24 @@ function plantTuber(o,x,z){
 }
 function resetSprout(o){
  o.g.position.set(o.x,height(o.x,o.z)+o.depth,o.z);
- o.g.rotation.z=0;o.leaves.scale.setScalar(1);o.leaves.quaternion.identity()
+ o.g.quaternion.copy(sproutRest);o.leaves.quaternion.identity()
 }
 function tugCrop(o){
- let f=T.MathUtils.smoothstep(pull,.38,1),rise=f*f,dir=forward();
- let g=o.g;
- g.position.set(o.x-.34*f*dir.x,height(o.x,o.z)+o.depth+.21*rise,o.z-.34*f*dir.z);
- let grip=g.worldToLocal(mouth.getWorldPosition(new V())).sub(o.leaves.position);
- let a=T.MathUtils.smoothstep(pull,.24,.48);
- let len=grip.length();
- if(len>.001){
-  o.leaves.quaternion.identity().slerp(deltaQ.setFromUnitVectors(upAxis,grip.normalize()),a);
-  o.leaves.scale.set(1-.36*a,mix(1,clamp(len/.32,.39,1.6),a),1-.36*a)
+ // Pull at the stem, with the whole root rotating around the bite point.
+ // The short tubers need less tilt for their tips to clear the soil.
+ let g=o.g,dir=forward(),soil=height(o.x,o.z),grip=mouth.getWorldPosition(new V());
+ let latch=T.MathUtils.smoothstep(pull,.28,.415);
+ let wrench=T.MathUtils.smoothstep(pull,.42,.99);
+ let slack=.042*sin((pull-.32)*35)*pulse(pull,.32,.4,.5,.63);
+ let lean=(o.kind==='potato'?.68:o.kind==='sweet'?.8:.9)*wrench+slack;
+ let axis=new V(-dir.x*sin(lean),cos(lean),-dir.z*sin(lean));
+ g.quaternion.setFromUnitVectors(upAxis,axis).multiply(sproutRest);
+ g.position.set(o.x,soil+o.depth,o.z).lerp(grip.addScaledVector(axis,-o.leaves.position.y),latch);
+ // Fold the loose foliage away from the snout without moving the leaf joint.
+ let stem=dir.setY(.44).normalize().applyQuaternion(deltaQ.copy(g.quaternion).invert());
+ o.leaves.quaternion.identity().slerp(deltaQ.setFromUnitVectors(upAxis,stem),T.MathUtils.smoothstep(pull,.16,.4));
+ if(!o.loosened&&pull>=.45){
+  o.loosened=true;burst(new V(o.x,soil+.027,o.z),0x956331,5)
  }
 }
 function scatterFood(kind,x,z,a){
@@ -6043,7 +6271,7 @@ function shiftPart(part,x,z,remove=false){
  let m=dummy.matrix.copy(part[0]);
  if(remove)m.makeScale(0,0,0);
  else {m.elements[12]+=x;m.elements[14]+=z}
- part.batch.setMatrixAt(part.slot,m);part.batch.instanceMatrix.needsUpdate=true
+ sightLines.pose(part,m,remove)
 }
 function dropApple(tree){
  let parts=tree.fruit.pop(),p=new V().setFromMatrixPosition(parts[0][0]);
@@ -6427,11 +6655,21 @@ function release(){
  let o=pulling;pulling=null;pull=0;kick=1;o.justPulled=elapsed+7;
  o.leaves.scale.setScalar(1);o.leaves.quaternion.identity();
  if(o.food){o.g.remove(o.leaves);o.leaves=null;o.lines=o.rootOutline?[o.rootOutline]:[]}
- let p=o.g.position.clone();p.y=max(p.y,height(p.x,p.z)+.26);
- burst(p,0x965c32,13);fly(o,p,forward().multiplyScalar(-.34).setY(2.12));
+ let p=o.g.position.clone();
+ burst(new V(o.x,height(o.x,o.z)+.04,o.z),0x965c32,10);
+ fly(o,p,forward().multiplyScalar(-.34).setY(2.12));
  sound(350,1060,.145)
 }
+// A flying snack must pass close to the moving mouth. Recheck on input
+// because the previous frame's highlighted food may already be out of reach.
+function canCatch(o){
+ let p=o.g.position,feet=player.position;
+ if(o.state!=='flying'||p.y>feet.y+1.4||p.y<feet.y-.55||p.distanceToSquared(feet)>2.05**2)return false;
+ return p.distanceToSquared(mouth.getWorldPosition(aimPoint))<=1.16**2
+}
 function pickup(o){
+ if(held||o.state!=='loose'&&!canCatch(o))return;
+ o.v?.setScalar(0);o.spin?.setScalar(0);o.slide=o.near=null;o.toTable=o.offered=false;
  for(let pig of herd)if(pig.target===o)pig.target=null;
  outline(o,false);focus=null;
  for(let spring of [gripSwing,gripPitch,gripRoll])spring.v=spring.x=0;
@@ -6479,20 +6717,6 @@ function view(dt=.016){
  let offset=new V(sin(azimuth)*cos(elevation),sin(elevation),cos(azimuth)*cos(elevation));
  let len=distance*(touch?clamp(.67+.31*innerHeight/innerWidth,1,1.55):1);
  len=mix(len,min(len,touch&&innerHeight>innerWidth?2.68:3.49),f);
- let desiredArm=len;
- for(let o of obstacles){
- if(o.hay)continue;
- let dx=o.x-anchor.x,dz=o.z-anchor.z;
- if(dx*dx+dz*dz>(desiredArm+2)**2)continue;
- let proj=dx*offset.x+dz*offset.z,base=height(o.x,o.z);
- if(proj>0&&anchor.y+proj*offset.y<base+o.h+.2&&anchor.y+proj*offset.y>base-.3){
- let t=proj/(cos(elevation)**2),r=o.r+.16,miss=dx*dx+dz*dz-proj*t;
- if(miss<(r+.5)**2){
- let near=max(1.1,t-sqrt(max(0,r*r-miss))/cos(elevation));
- let edge=T.MathUtils.smoothstep(sqrt(max(0,miss)),r,r+.5);
- len=min(len,mix(near,desiredArm,edge))
- }
- }}
  cameraArm=min(len,mix(cameraArm,len,1-Math.exp(-8*dt)));
  camera.position.copy(anchor).addScaledVector(offset,cameraArm);
  // Keep the raised bank out of the line of sight when leaving the mud.
@@ -6501,17 +6725,6 @@ function view(dt=.016){
   let bank=height(mix(anchor.x,camera.position.x,t),mix(anchor.z,camera.position.z,t));
   camera.position.y=max(camera.position.y,anchor.y+(bank+.36-anchor.y)/t)
  }
- // A shoulder-high camera cannot fit between the pig and a tall haystack.
- // Fade only when the camera-to-subject segment cuts through the mound.
- for(let {mound,r,h} of haystacks){
-  let x=anchor.x-mound.position.x,z=anchor.z-mound.position.z;
-  let y=anchor.y-mound.position.y-.75,k=r/(h-.75);
-  let t=clamp(-(x*offset.x+z*offset.z+y*offset.y*k*k)/(1-(1-k*k)*offset.y**2),0,cameraArm);
-  let d=hypot(x+t*offset.x,z+t*offset.z,k*max(0,y+t*offset.y));
-  let alpha=T.MathUtils.smoothstep(d,r-.46,r+.26);
-  mound.material.transparent=alpha<1;mound.material.depthWrite=alpha>=1;
-  mound.material.opacity=alpha*alpha;mound.visible=alpha>0
- }
  camera.lookAt(anchor);camera.updateMatrixWorld();sky.position.copy(camera.position);
  frustum.setFromProjectionMatrix(vp.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse))
 }
@@ -6519,20 +6732,21 @@ function select(){
  let best=null,score=Infinity;
  for(let o of roots){
  if(o.state==='served'){o.g.visible=true;continue}
- if(o===held||o.state==='carried'||o.state==='flying')continue;
+ if(o===held||o.state==='carried')continue;
  if(o.state==='rooted'&&o.g.visible&&o!==pulling){
   let breeze=sin(elapsed*2.1+o.x*.94+o.z*.45);
   o.leaves.rotation.z=.09*breeze+(o===pulling?.15*pull*sin(elapsed*42):0);
  }
  let p=o.g.position,d=p.distanceToSquared(player.position);
  o.g.visible=d<33**2&&frustum.intersectsSphere(cull.set(p,1));
- if(d>2.75**2||held||airborne||rollTime>=0)continue;
+ let flying=o.state==='flying';
+ if(d>2.75**2||held||rollTime>=0||(flying?!canCatch(o):airborne))continue;
  aimPoint.copy(p);aimPoint.y+=o.state==='rooted'?.34:0;aimPoint.project(camera);
  if(abs(aimPoint.x)>1||abs(aimPoint.y)>1||aimPoint.z>1)continue;
  let cost=aimPoint.x**2+aimPoint.y**2+d*.055-(o.state==='loose'?(o.food ? .08 : 1.7):0);
  if(o.state==='loose'&&o.food&&abs(aimPoint.x)<.19&&abs(aimPoint.y)<.31&&p.distanceToSquared(camera.position)>player.position.distanceToSquared(camera.position))cost+=.8;
  if(o.state==='rooted'&&d<2.5)cost-=.18;
- if(o.state==='loose'&&o.justPulled>elapsed&&d<4.84)cost-=3;
+ if(flying||o.state==='loose'&&o.justPulled>elapsed&&d<4.84)cost-=3;
  if(cost<score){score=cost;best=o}
  }
  if(nearBell()||nearbyHay())best=null;
@@ -6550,13 +6764,17 @@ const fingers=new Map(),stick={x:0,y:0};
 let sprint=false;
 const previewButtons=Array.from($('previews').querySelectorAll('button'));
 function touchMode(on){
- if(on)$('pad').append($('attack'),$('power'));
- else $('previews').append(...previewButtons);
+ if(on)$('pad').append($('attack'),$('power'),$('roll'));
+ else $('previews').append(...previewButtons,$('roll'));
  touch=on;document.body.classList.toggle('touch',on);
  $('guide').innerHTML=on?'左侧摇杆移动　滑动画面转向　双指缩放':instructions;
  resize()
 }
 touchMode(touch);
+$('roll').onclick=e=>{
+ if(!touch||e.detail===0)roll();
+ $('roll').blur()
+};
 function lookAround(dx,dy){
  if(hiding)hiding.orbit=clamp(hiding.orbit+dx,-1.38,1.38);
  else yaw+=dx;
@@ -6575,7 +6793,7 @@ function clearPads(){
  for(let b of $('pad').querySelectorAll('button'))b.classList.remove('pressed')
 }
 window.addEventListener('pointerdown',e=>{
- if(e.target.closest('#moods,#smile,#previews,#attack,#power'))return;
+ if(e.target.closest('#moods,#smile,#previews,#power'))return;
  $('moods').hidden=true;
  if(e.pointerType==='mouse'||e.pointerType==='')return;
  if(!touch)touchMode(true);
@@ -6592,6 +6810,7 @@ window.addEventListener('pointerdown',e=>{
  if(id==='dash')$('dash').setAttribute('aria-pressed',String(sprint=!sprint));
  if(id==='hop')jump();
  if(id==='roll')roll();
+ if(id==='attack')requestPreview(0);
  if(id==='use'){
   if(held)down=chargeStart===null;
   else interact()
@@ -6634,10 +6853,12 @@ function finishThrow(){
 function interact(){
  let hay=nearbyHay();if(hay){useHay(hay);return}
  if(nearBell()){if(!active||navigator.userActivation?.isActive)ready();ringDinner();return}
- if(!focus||held||airborne||rollTime>=0)return;
+ if(!focus||held||pulling||rollTime>=0||airborne&&focus.state!=='flying')return;
  if(!active)ready();
- if(focus.state==='loose')pickup(focus);
- else if(focus.state==='rooted'){pulling=focus;sound(640,0,.36,true)}
+ if(focus.state==='loose'||focus.state==='flying')pickup(focus);
+ else if(focus.state==='rooted'){
+  pulling=focus;sproutRest.copy(focus.g.quaternion);focus.loosened=false;sound(640,0,.36,true)
+ }
 }
 document.addEventListener('pointerlockchange',()=>{locked=document.pointerLockElement===canvas;if(!locked){reset();$('guide').style.opacity=1}})
 canvas.onmousedown=e=>{
@@ -6672,7 +6893,7 @@ window.addEventListener('keydown',e=>{
  if(e.code==='Escape')$('moods').hidden=true;
  if(e.code==='Space'){e.preventDefault();if(!e.repeat)jump();return}
  if(e.code==='F1'){e.preventDefault();if(!e.repeat)$('hud').hidden=!$('hud').hidden;return}
- if(e.repeat)return;
+ if(e.repeat||e.code==='KeyF'&&keys.has('KeyF'))return;
  keys.add(e.code);
  if(e.code==='Escape')chargeStart=null;
  if(e.code==='KeyG')$('power').click();
@@ -6700,7 +6921,7 @@ function hud(){
  }
  if(touch){
    $('use').hidden=!held&&!focus&&!ringing&&!stack;$('toss').hidden=!held;
-   let verb=stack?(hiding?'钻出':'钻入'):ringing?'敲铃':held?'啃食':focus?.state==='loose'?'叼起':'拔出';
+   let verb=stack?(hiding?'钻出':'钻入'):ringing?'敲铃':held?'啃食':focus?.state==='rooted'?'拔出':'叼起';
    if($('verb').textContent!==verb)$('verb').textContent=verb;
    if(focus&&innerHeight>innerWidth){cx=clamp(cx,17,83);cy=clamp(cy,24,58)}
    else if(a){cx=50;cy=max(22,(!active||hint>0?124:85)*100/innerHeight)}
@@ -6717,19 +6938,36 @@ function hud(){
  if($('action').innerHTML!==label)$('action').innerHTML=label;
  let tip=!charging&&hint>0&&$('guide').style.opacity!=='1'?'长按 <kbd>左键</kbd> 啃食　轻按 <kbd>Q</kbd> 丢出，长按蓄力':'';
  if(touch&&tip)tip='长按啃食　轻点丢出，长按蓄力';
- if(touch){$('roll').hidden=!inMud()||rollTime>=0||charging||!!pulling;
- if(rollTime>=0)$('toss').hidden=$('use').hidden=true}
- else if(inMud()&&rollTime<0&&!charging&&!pulling)tip='<kbd>R</kbd> 泥潭打滚';
+ let rollButton=$('roll'),disabled=String(!canRoll());
+ if(rollButton.getAttribute('aria-disabled')!==disabled)rollButton.setAttribute('aria-disabled',disabled);
+ rollButton.classList.toggle('playing',rollTime>=0);
+ if(touch&&rollTime>=0)$('toss').hidden=$('use').hidden=true;
  if(rollTime>=0)tip='';
  if($('tip').innerHTML!==tip)$('tip').innerHTML=tip
 }
 let bracePull=0,dipPull=0;
 let airborne=false,verticalSpeed=0,airPose=0,groundGap=0,onRock=false;
-const landing=spring(25,.57);
+const landing=spring(25,.57),runVelocity=new V();
+let trampolineFlight=false;
+// World-space momentum survives takeoff. In flight the stick can steer but
+// turning the body, changing the camera or letting go cannot cancel a jump.
+function advanceRun(dt,p,moving,direction,pace,speed){
+ if(pulling||rollTime>=0){runVelocity.setScalar(0);return}
+ if(bed.load){runVelocity.multiplyScalar(Math.exp(-2*dt));return}
+ if(airborne&&!moving)runVelocity.multiplyScalar(Math.exp(-.19*dt));
+ else{
+  let dx=sin(direction)*pace*speed-runVelocity.x,dz=cos(direction)*pace*speed-runVelocity.z;
+  let accelerating=dx*runVelocity.x+dz*runVelocity.z>=0;
+  let rate=airborne?4.8:!accelerating?32:speed>4?18:43;
+  let fraction=min(1,rate*dt/max(1e-8,hypot(dx,dz)));
+  runVelocity.x+=dx*fraction;runVelocity.z+=dz*fraction
+ }
+ p.addScaledVector(runVelocity,dt)
+}
 function jump(){
  if(hiding){hiding.out=true;return}
  if(airborne||bed.load||pulling||rollTime>=0)return;
- airborne=true;verticalSpeed=5.9;
+ airborne=true;trampolineFlight=false;verticalSpeed=5.9;
  verticalKick(verticalSpeed);
  if(held)gripPitch.v+=2.4
 }
@@ -6759,11 +6997,9 @@ function move(dt){
  heading+=travel;player.rotation.y=heading;
  bend=mix(bend,clamp(diff*.32,-.21,.21),1-Math.exp(-18*dt));
  let p=player.position;
- if(moving){
- let angularGap=diff-travel,pace=clamp(1-abs(angularGap)/1.98)*(analog?hypot(u,v):1);
- let direction=heading+angularGap*.53;
- p.x+=sin(direction)*speed*dt*pace;p.z+=cos(direction)*speed*dt*pace
- }
+ let angularGap=diff-travel,pace=moving?clamp(1-abs(angularGap)/1.98)*(analog?hypot(u,v):1):0;
+ advanceRun(dt,p,moving,heading+angularGap*.53,pace,speed);
+ let intendedX=p.x,intendedZ=p.z;
  if(pulling){
  let dist=hypot(pulling.x-p.x,pulling.z-p.z);
  if(dist>.001)p.addScaledVector(new V(pulling.x-p.x,0,pulling.z-p.z),clamp(dist-1.025-.214*T.MathUtils.smoothstep(pull,.35,1),-dt*6,dt*6)/dist)
@@ -6796,7 +7032,7 @@ function move(dt){
    if(p.y<=floorY){
      let impact=clamp(-verticalSpeed/6);
      if(impact>.45&&mudRadius(p.x,p.z)<.92)splash(p,impact*1.12,true);
-     airborne=false;verticalSpeed=0;landing.v-=3.8*impact;
+     airborne=false;trampolineFlight=false;verticalSpeed=0;landing.v-=3.8*impact;
      if(!hitBed)verticalKick(6*impact);
      if(held)gripPitch.v-=3*impact
    }
@@ -6807,20 +7043,30 @@ function move(dt){
   ground=height(p.x,p.z);
   if(!airborne)p.y=max(ground,support)
  }
+ // Remove velocity into a blocking surface but retain tangential movement.
+ let pushX=p.x-intendedX,pushZ=p.z-intendedZ,penalty=pushX*pushX+pushZ*pushZ;
+ if(penalty>1e-10){
+  let inward=min(0,(pushX*runVelocity.x+pushZ*runVelocity.z)/penalty);
+  runVelocity.x-=pushX*inward;runVelocity.z-=pushZ*inward
+ }
  onRock=!airborne&&support>ground;
  groundGap=p.y-ground;
  blob.position.y=.019-groundGap;soft.opacity=1/(1+2.5*groundGap);
  airPose=mix(airPose,airborne?1:0,1-Math.exp(-18*dt));
  let squash=landing.step(0,dt,.09);
  let travelled=hypot(p.x-previousPosition.x,p.z-previousPosition.z);
- goldenWake.update(p,moving&&elapsed<boostUntil&&speed>6.8&&travelled>dt*3.5,dt);
- let effort=moving?clamp(travelled/(max(dt,.001)*1.75)):0;
+ let actualSpeed=travelled/max(dt,.001);
+ let stepping=moving||(!bed.load&&runVelocity.lengthSq()>.001);
+ goldenWake.update(p,moving&&elapsed<boostUntil&&speed>6.8&&actualSpeed>6.8,dt);
+ let effort=stepping?clamp(actualSpeed/1.75):0;
  stride=mix(stride,airborne?0:max(effort,clamp(abs(turnRate)*.19)),min(1,dt*18));
- if(!airborne)phase+=max(moving?travelled*(speed>4?3:5)/max(.48,effort):0,abs(travel)*1.55);
+ if(!airborne)phase+=max(stepping?travelled*(actualSpeed>4?3:5)/max(.48,effort):0,abs(travel)*1.55);
  let bob=sin(phase),s=sin(elapsed*2.8);
  let slope=(height(p.x+.58*sin(heading),p.z+.58*cos(heading))-height(p.x-.58*sin(heading),p.z-.58*cos(heading)))/1.16;
  bracePull=pulling?T.MathUtils.smoothstep(pull,.35,.97):max(0,bracePull-dt*3.55);
- dipPull=pulling?T.MathUtils.smoothstep(pull,0,.34)*(1-.82*bracePull):max(0,dipPull-dt*5);
+ // Bite lower leaves first, then lift the head as the forefeet brace.
+ dipPull=pulling?mix(T.MathUtils.smoothstep(pull,0,.34)*(pulling.food?1.48:1),
+  pulling.kind==='potato'?-.23:pulling.kind==='sweet'?-.44:-.56,bracePull):dipPull-clamp(dipPull,-dt*5,dt*5);
  if(rollTime<0)body.position.z=.056*dipPull-.248*bracePull;
  body.position.y=.732+.62*squash+.009*s+stride*(.023-.031*cos(phase*2))-.049*dipPull-.065*bracePull+.038*kick;
  body.rotation.x=-Math.atan(slope)*(1-airPose)-airPose*clamp(verticalSpeed*.03,-.15,.15)+.022*s+.038*stride*bob+.158*dipPull+.08*throwPower()-.103*kick+.079*bite;
@@ -7050,7 +7296,12 @@ function walkHerd(dt){
   let {root,goal,torso,head,geo}=pig,p=root.position;
   let toX=player.position.x-p.x,toZ=player.position.z-p.z,rangeToPlayer=hypot(toX,toZ);
   // Distinct entry and exit radii avoid flickering at the edge of attention.
-  pig.watching=rangeToPlayer<(pig.watching?4.6:3.65);
+  const near=rangeToPlayer<(pig.nearPlayer?4.6:3.65);
+  if(near&&!pig.nearPlayer)pig.glanceUntil=elapsed+1.25+(root.id%6)*.1;
+  pig.nearPlayer=near;
+  // Showing food replaces the glance. Putting it down never restarts the timer.
+  if(!near||held)pig.glanceUntil=0;
+  pig.watching=near&&(!!held||elapsed<pig.glanceUntil);
   if(pig.target&&(pig.target.state!=='loose'||(pig.seekTime+=dt)>5))pig.target=null;
   if(pig.followUntil&&elapsed>=pig.followUntil&&!pig.reserving){
    pig.followUntil=0;pig.running=pig.closing=false;pig.followSpeed=0;pig.detour=null;
@@ -7077,8 +7328,12 @@ function walkHerd(dt){
   let puzzled=visit?.empty&&visit.pause>visit.delay;
   let wonder=puzzled?pulse(visit.pause-visit.delay,0,.22,1.24,1.59):0;
   let aim=puzzled?Math.atan2(toX,toZ):visit&&visit.pause?Math.atan2((visit.plate?.g.position.x??trough.x)-p.x,trough.z-p.z):visit?.route?.length?Math.atan2(dx,dz):returning||visit||following?pursuitAngle(pig,dx,dz,d):!seeking&&pig.watching?Math.atan2(toX,toZ):Math.atan2(dx,dz);
+  // Resume a paused idle pose as well as a paused walk.
+  let resting=!returning&&!visit&&!following&&!seeking&&(pig.wait>0||pig.snack);
+  if(!resting)pig.restYaw=null;
+  else if(pig.watching)pig.restYaw??=root.rotation.y;
+  else aim=pig.restYaw??root.rotation.y;
   let gap=Math.atan2(sin(aim-root.rotation.y),cos(aim-root.rotation.y));
-  if(!returning&&!visit&&!following&&!seeking&&!pig.watching&&(pig.wait>0||pig.snack))gap=0;
   let turn=clamp(gap*(1-Math.exp(-dt*(pig.watching?4.8:7))),-3.2*dt,3.2*dt);
   root.rotation.y+=turn;
   let lead=pig.watching?clamp((gap-turn)*.79,-.3,.3):clamp(gap*.12,-.12,.12);
@@ -7136,14 +7391,7 @@ function walkHerd(dt){
   let gallop=T.MathUtils.smoothstep(pig.pace,3.1,6.5);
   pig.phase+=dt*(pig.pace>.1?mix(5*max(1.3,pig.pace)/root.scale.x,21.5,gallop):2);
   pig.blink-=dt;if(pig.blink<-.12)pig.blink=2.4+Math.random()*3;
-  // Keep the player visible when another pig crosses the camera arm.
-  let cam=aimPoint.copy(p);cam.y+=(pig.plump?.95:.68)*root.scale.y;cam.applyMatrix4(camera.matrixWorldInverse);
-  let clearance=hiding?1.07*root.scale.x+.38:rollTime>=0?1.32:.78*root.scale.x;
-  // Check the round resident's actual centre and include the player's
-  // projected half-width, so its rump cannot cover one side of the player.
-  if(pig.plump)clearance=max(clearance,.91*root.scale.x+.52*clamp(-cam.z/cameraArm));
-  let occludes=cam.z>-.1-cameraArm&&cam.z<(hiding||pig.plump?root.scale.x:1)&&hypot(cam.x,cam.y)<clearance;
-  root.visible=!occludes&&p.distanceToSquared(player.position)<34**2&&frustum.intersectsSphere(cull.set(p,2*root.scale.x));
+  root.visible=p.distanceToSquared(player.position)<34**2&&frustum.intersectsSphere(cull.set(p,2*root.scale.x));
   if(!root.visible)continue;
   let t=pig.phase,w=clamp(pig.pace/1.3),bob=sin(t),lift=cos(t);
   let sx=sin(root.rotation.y)*.52*root.scale.x,sz=cos(root.rotation.y)*.52*root.scale.x;
@@ -7378,8 +7626,17 @@ function boostStatus(){
 }
 const pendingPreviews=[];
 let preview=null;
-previewButtons.forEach((button,index)=>button.onclick=()=>{
+previewButtons.forEach((button,index)=>button.onclick=e=>{
+ if(index===0&&touch&&e.detail>0&&e.pointerType!=='mouse')return;
+ requestPreview(index)
+});
+function requestPreview(index){
+ const button=previewButtons[index];
  if(hiding)return;
+ // Ignore extra attacks, including taps before the next animation frame.
+ if(index===0&&(preview||pendingPreviews.length||rollTime>=0||pulling||chargeStart!==null||held&&down)){
+  button.blur();return
+ }
  $('moods').hidden=true;
  if(index===2){
   if(!boostReady()||preview||pendingPreviews.length||rollTime>=0){button.blur();return}
@@ -7387,7 +7644,7 @@ previewButtons.forEach((button,index)=>button.onclick=()=>{
  }
  pendingPreviews.push(index);
  button.blur()
-});
+}
 // Stop the preview's forward lean at the melon skin. Damage is still applied
 // by strikeMelon, once per attack, independent of the animation.
 function melonLungeScale(z,stretch,lift,pitch,squash){
@@ -7457,7 +7714,7 @@ function setLid(i,lid){
   eye.scale.y=1-amount
 }
 function emote(expression){
- let m=rollTime>=0?(rollTime>.74&&rollTime<1.93?1:0):held&&down||bite>.02?2:elapsed<moodUntil&&mood?mood:airborne?5:0;
+ let m=rollTime>=0?(rollTime>.74&&rollTime<1.93?1:0):held&&down||bite>.02?2:elapsed<moodUntil&&mood?mood:airborne&&trampolineFlight?1:0;
  if(expression!==null)m=expression;
  shownMood=m;
  let munch=m===2?.5-.5*cos((held&&down?chew/biteTime:elapsed*2.55)*tau):0;
@@ -7516,7 +7773,7 @@ function update(dt){
  if(a.life<0){scene.remove(a.m);a.m.material.dispose();particles.splice(i,1)}
  }
  for(let o of treesNear){let d=player.position.distanceTo(o.boundingSphere.center)-o.boundingSphere.radius;o.visible=o.beacon||d<160;o.castShadow=d<40}
- grassAround(player.position.x,player.position.z);lighting(elapsed);boostStatus();hud()
+ grassAround(player.position.x,player.position.z);lighting(elapsed);sightLines.update(dt);boostStatus();hud()
 }
 wholeMelon(2.48,.07,.42);wholeMelon(-2.19,1.4,.38);wholeMelon(7.85,-4.4,.47);
 populate();
