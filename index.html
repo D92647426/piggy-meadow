@@ -117,7 +117,7 @@ body.dressing :is(#hud,#pad){display:none}
 #closet button:focus-visible{outline:3px solid #fff7c3;outline-offset:1px}
 #closet svg{width:19px;height:19px;stroke:currentColor;stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round;fill:none}
 #closet #skinApply{background:#ffe89b;color:#413622;gap:4px;padding:0 17px;margin-left:7px}
-#skinCounter{width:96px;text-align:center;font-size:17px;line-height:1.35}
+#skinCounter{width:108px;text-align:center;font-size:17px;line-height:1.35}
 #skinCount{font-size:11px;line-height:1.2;color:#ffedc4;letter-spacing:1px;font-variant-numeric:tabular-nums;margin-top:2px}
 #closet #skinSeries{position:absolute;left:0;right:0;bottom:calc(100% + 6px);display:flex;gap:3px;padding:4px;background:#173b32ed;border:1px solid #fffae29e;border-radius:26px}
 #closet #skinSeries button{flex:1;height:44px;padding:0 3px;min-width:0;background:transparent;color:#fff7db;font-size:14px}
@@ -139,6 +139,16 @@ body.dressing :is(#hud,#pad){display:none}
  #skinCounter{width:80px;font-size:16px}
  #closet #skinApply{margin-left:4px;padding:0 13px}
 }
+#closet #skinSeries{left:50%;right:auto;transform:translateX(-50%);width:max-content}
+#closet #skinSeries button{flex:none;min-width:75px}
+#lookPicker{display:none}
+@media(max-width:780px),(max-height:460px){
+ #closet #skinSeries{display:none}
+ #closet:not([hidden]){left:50%}
+ #lookPicker{display:block;position:absolute;left:50%;transform:translateX(-50%);bottom:calc(100% + 6px);padding:0 16px;height:44px;color:#ffefb7;background:#173b32f5;font:600 16px system-ui;border:1px solid #fffae29e;border-radius:24px;pointer-events:auto;touch-action:manipulation}
+ #skinCounter{width:94px;font-size:15px}
+}
+@media(max-width:360px){#skinCounter{width:80px;font-size:13px}#closet #skinApply{padding:0 10px}}
 @media(max-height:520px){#closet:not([hidden]){padding:4px;bottom:max(8px,env(safe-area-inset-bottom))}#closet button{height:44px;min-width:44px}}
 </style>
 <body>
@@ -7549,7 +7559,7 @@ window.addEventListener('keydown',e=>{
  if(e.code==='ControlLeft'){if(!e.repeat)crouch.press(e.code);return}
  if(crouch.keyboard&&e.ctrlKey&&/^Key[WASDERQGB]$/.test(e.code))e.preventDefault();
  if(hiding){
-  if(/^Digit[1-4]$/.test(e.code)&&!e.repeat&&!e.ctrlKey&&!e.altKey){wardrobe.jumpTo(+e.code[5]-1);return}
+  if(/^Digit[1-9]$/.test(e.code)&&!e.repeat&&!e.ctrlKey&&!e.altKey){wardrobe.jumpTo(+e.code[5]-1);return}
   if(['KeyA','KeyD','KeyE','Space','ArrowLeft','ArrowRight','Escape'].includes(e.code)){
    e.preventDefault();
    if(e.repeat)return;
@@ -7899,6 +7909,8 @@ hide.material.onBeforeCompile=shader=>{
   if(look==8.)base=mix(vec3(1.,.09,.34),base,smoothstep(-.669,-.659,p.y));
   if(look==14.)base=mix(vec3(1.,.36,.32),base,smoothstep(-.67,-.65,p.y));
   if(look==21.)base=mix(vec3(.68,.066,.43),vec3(1.,.468,.396),smoothstep(-.62,.31,p.y+.35*p.z));
+  if(look==24.&&length(p.yz-vec2(.005,-.115))<.145) discard;
+  if(look==25.)base=mix(base,mix(vec3(.42,.014,.45),vec3(.015,.43,.81),smoothstep(-.36,.23,p.y+.36*p.x)),smoothstep(.27,.84,p.z));
   vec3 skin=mix(vColor.rgb*base,diffuseColor.rgb*vec3(.54,.416,.248)*vCoat.z,cover.y);
   diffuseColor.rgb=mix(skin,diffuseColor.rgb*vec3(.177,.097,.051)*vCoat.z,cover.x);
  `).replace('#include <roughnessmap_fragment>',`
@@ -7911,7 +7923,7 @@ hide.material.onBeforeCompile=shader=>{
   #include <normal_fragment_begin>
   if(look==20.)normal=normalize(cross(dFdx(-vViewPosition),dFdy(-vViewPosition)));
  `).replace('#include <opaque_fragment>',`
-  if(look>=17.){
+  if(look>=17.&&look<=21.){
    vec3 eyeDir=normalize(vViewPosition);
    float nv=clamp(dot(normal,eyeDir),0.,1.);
    vec3 sheen=reflect(-eyeDir,normal);
@@ -9006,6 +9018,274 @@ function cutGem(){
  return geo
 }
 
+function dressMusic(id,head,back){
+ const low=new T.SphereGeometry(1,14,9);
+ const oval=(g,m,x,y,z,r,h=r,d=r)=>ball(g,m,x,y,z,r,h,d,low);
+ const enamel=(color,emissiveIntensity=0)=>new T.MeshStandardMaterial({color,roughness:.39,emissive:color,emissiveIntensity});
+ const navy=enamel(0x17223a),blue=enamel(0x35536e),aqua=enamel(0x4eedff,.62),rose=enamel(0xef4a9f,.28);
+ function arc(g,m,path,r){
+  const curve=new T.CatmullRomCurve3(path.map(a=>new V(...a)));
+  return mesh(g,new T.TubeGeometry(curve,22,r,8,false),m)
+ }
+ function pill(w,h,r,depth,curve=0){
+  let a=w*.5,b=h*.5,s=new T.Shape();
+  s.moveTo(-a+r,-b);s.lineTo(a-r,-b);s.quadraticCurveTo(a,-b,a,-b+r);
+  s.lineTo(a,b-r);s.quadraticCurveTo(a,b,a-r,b);
+  s.lineTo(-a+r,b);s.quadraticCurveTo(-a,b,-a,b-r);
+  s.lineTo(-a,-b+r);s.quadraticCurveTo(-a,-b,-a+r,-b);
+  let geom=new T.ExtrudeGeometry(s,{depth,bevelSegments:2,bevelSize:.006,bevelThickness:.006,curveSegments:6});
+  if(curve){
+   // Subdivide the front and back to wrap the wide lens around both cheeks.
+   const pos=[],n=geom.attributes.position;
+   function split(a,b,c){
+    let ab=abs(a.x-b.x),bc=abs(b.x-c.x),ca=abs(c.x-a.x);
+    if(max(ab,bc,ca)<.085){
+     for(let p of [a,b,c])pos.push(p.x,p.y,p.z-curve*p.x*p.x);
+     return
+    }
+    if(bc>ab&&bc>=ca){split(b,c,a);return}
+    if(ca>ab){split(c,a,b);return}
+    const q=a.clone().lerp(b,.5);split(a,q,c);split(q,b,c)
+   }
+   for(let i=0;i<n.count;i+=3)split(...[0,1,2].map(k=>new V().fromBufferAttribute(n,i+k)));
+   geom.setAttribute('position',new T.Float32BufferAttribute(pos,3));geom.deleteAttribute('uv');
+   geom.deleteAttribute('normal');geom.clearGroups();geom.computeVertexNormals()
+  }
+  return geom
+ }
+ if(id===22){
+  const cans=[],trim=enamel(0x7771c4,.12),screen=enamel(0x2a234d,.08);
+  const band=Array.from({length:17},(_,i)=>[.578*cos(PI*i/16),.139+.481*sin(PI*i/16),.361]);
+  arc(head,navy,band,.053);
+  arc(head,trim,band.map(([x,y,z])=>[x*1.067,y+(y-.139)*.085,z+.026]),.011);
+  for(let s of [-1,1]){
+   const cup=group(head,s*.55,.108,.369);cup.rotation.y=s*1.416;cans.push(cup);
+   oval(cup,navy,0,0,0,.208,.219,.092);
+   oval(cup,blue,0,0,.069,.182,.191,.069);
+   oval(cup,navy,0,0,.103,.155,.162,.052);
+   mesh(cup,new T.TorusGeometry(.127,.009,7,36),s===1?rose:aqua,0,0,.136);
+   oval(cup,aqua,-.032,-.042,.155,.038,.028,.012);
+   arc(cup,aqua,[[-.003,-.041,.155],[-.003,.063,.155],[.058,.038,.153]],.012)
+  }
+  const visor=group(head,0,.038,1.026);
+  mesh(visor,pill(.778,.211,.069,.02,.85),trim);
+  mesh(visor,pill(.745,.177,.061,.011,.85),screen,0,0,.024);
+  const bars=new T.InstancedMesh(new T.BoxGeometry(.018,.01,.009),new T.MeshBasicMaterial(),23);
+  const node=new T.Object3D();bars.frustumCulled=false;visor.add(bars);
+  for(let i=0;i<23;i++)bars.setColorAt(i,color(0x50f7ff).lerp(color(0xff72d8),i/22));
+  return t=>{
+   const beat=sin(t*11.3);
+   for(let cup of cans)cup.scale.setScalar(1+.018*beat);
+   for(let i=0;i<23;i++){
+    const x=(i-11)*.03;
+    node.position.set(x,.022*sin(t*5.65+i*.62),.048-.85*x*x);
+    node.rotation.y=1.48*x;node.scale.y=2+6*abs(sin(.7*i+t*5.65))*abs(cos(i*.34-t*2.82));
+    node.updateMatrix();bars.setMatrixAt(i,node.matrix)
+   }
+   bars.instanceMatrix.needsUpdate=true
+  }
+ }
+ if(id===23){
+  const teal=enamel(0x1496af,.27),ice=enamel(0xafffff,.52);
+  const lens=group(head,.193,.025,.998);lens.rotation.y=.28;
+  mesh(lens,pill(.404,.187,.067,.012),teal);
+  mesh(lens,pill(.377,.161,.055,.008),aqua,0,0,.016);
+  const reticle=group(lens,.055,-.004,.03);
+  oval(reticle,teal,0,0,0,.08,.08,.009);
+  oval(reticle,blue,0,0,.006,.051,.051,.01);
+  oval(reticle,navy,0,0,.012,.036,.036,.008);
+  oval(reticle,ice,-.01,.015,.022,.01);
+  mesh(reticle,new T.TorusGeometry(.065,.007,6,27,4.6),ice,0,0,.012);
+  for(let i=0;i<3;i++)mesh(lens,new T.BoxGeometry(i===1?.075:.112,.012,.009),ice,-.109,.034-i*.035,.031);
+  for(let s of [-1,1]){
+   const rim=s>0?.278:-.007;
+   arc(head,navy,[[rim,.082,s>0?.943:1.05],[s*(s>0?.321:.245),.105,s>0?.918:.965],[s*.37,.112,.884],[s*.481,.144,.72],[s*.451,.173,.621]],.023);
+   oval(head,blue,s*.36,.106,.895,.049);
+   oval(head,aqua,s*.384,.113,.932,.017)
+  }
+  const module=group(back,0,.528,-.41);module.rotation.x=-.31;
+  oval(module,navy,0,0,0,.185,.056,.104);
+  oval(module,teal,0,.021,0,.14,.045,.082);
+  const waves=[];
+  for(let i=0;i<3;i++){
+   const wire=arc(module,i===1?teal:aqua,[[-.087+i*.087,.041,.006],[-.085+i*.087,.128,-.024],[-.085+i*.087,.185,-.098],[-.085+i*.087,.179,-.178]],.013);
+   waves.push(wire)
+  }
+  return t=>{
+   reticle.rotation.z=2.12*t;
+   waves.forEach((o,i)=>o.scale.y=1+.14*sin(5*t-i*1.33))
+  }
+ }
+ // Soft scalloped foam costume; it folds onto the brow to make room for a snack.
+ const pink=enamel(0xd73b7d),edge=enamel(0x393345),foam=enamel(0xd0d3df),light=enamel(0xfff6ea,.15);
+ arc(head,pink,[[-.333,.26,.706],[-.329,.469,.581],[-.284,.503,.556],[0,.527,.534],[.284,.503,.556],[.329,.469,.581],[.333,.26,.706]],.037);
+ arc(head,rose,[[-.23,.522,.579],[0,.544,.554],[.23,.522,.579]],.009);
+ const toy=group(head,0,.102,.952);toy.rotation.order='YXZ';
+ const board=group(toy,0,0,.322);board.rotation.y=PI/2;
+ mesh(board,pill(.651,.209,.1,.056),edge,0,0,-.028);
+ const scallop=new T.InstancedMesh(low,edge,22),node=new T.Object3D();
+ for(let i=0;i<22;i++){
+  let a=PI*(i-8)/5;
+  if(i<8||i>=14){
+   let s=i<8?1:-1;
+   node.position.set((i<8?.207:-.207)+s*(i<8?-i:14-i)*.058,.109*s,0)
+  }else node.position.set(-.221-.105*sin(a),.106*cos(a),0);
+  node.scale.set(.027,.027,.033);node.updateMatrix();scallop.setMatrixAt(i,node.matrix)
+ }
+ board.add(scallop);
+ for(let s of [-1,1]){
+  mesh(board,pill(.589,.168,.082,.014),foam,0,0,s*.038-.007);
+  mesh(board,pill(.37,.017,.008,.006),light,.031,.028,.049*s-.003);
+  oval(board,pink,-.206,0,s*.049,.028,.028,.01)
+ }
+ let fold=0;
+ return (t,dt,busy)=>{
+  fold=mix(fold,busy||rollTime>=0||(hiding?.tuck&&(!hiding.hidden||hiding.out))?1:0,1-Math.exp(-16*dt));
+  toy.scale.setScalar(1-.94*fold);
+  toy.rotation.x=.24+.024*sin(4.7*t)-1.25*fold;
+  toy.rotation.y=(hiding?.hidden?.57:.15)+.016*sin(3*t)
+ }
+}
+// Miniature clockwork, neon conduits and a toy firecracker pack.
+function dressTech(id,head,back){
+ const bot=id===24,neon=id===25;
+ const paint=(color,metalness=.12,emissiveIntensity=0)=>new T.MeshStandardMaterial({
+  color,metalness,roughness:.4,emissive:color,emissiveIntensity
+ });
+ const steel=paint(0x8094a8,.4),silver=paint(0xddebfa,.29),black=paint(neon?0x130d35:0x313444,.2);
+ const cyan=paint(0x19cefa,.13,.76),hot=paint(neon?0xfa2795:0xfe3045,.07,.52);
+ const bead=new T.SphereGeometry(1,12,8),dots=[],wheels=[];
+ const orb=(p,m,x,y,z,a,b=a,c=a)=>ball(p,m,x,y,z,a,b,c,bead);
+ const ring=(p,m,r,w,z,x=0,y=0)=>mesh(p,new T.TorusGeometry(r,w,8,32),m,x,y,z);
+ function disc(p,m,r,d,z,x=0,y=0){
+  let o=mesh(p,new T.CylinderGeometry(r,r,d,32),m,x,y,z);o.rotation.x=PI/2;
+  return o
+ }
+ function cable(p,m,points,r,loop=false){
+  const curve=new T.CatmullRomCurve3(points.map(q=>new V(...q)),loop);
+  return mesh(p,new T.TubeGeometry(curve,max(12,points.length*2),r,7,loop),m)
+ }
+ // Sample the rounded trunk at each meridian so the traces sit on the skin.
+ function at(a,z,bias=0){
+  let lo=.31,hi=.7;
+  for(let i=0;i<12;i++){
+   const r=(lo+hi)*.5;
+   if(skin(r*sin(a),r*cos(a),z)>0)hi=r;else lo=r
+  }
+  return [(hi+bias)*sin(a),(hi+bias)*cos(a),z]
+ }
+ function belt(z,r,m){
+  cable(back,m,Array.from({length:40},(_,i)=>at(tau*i/40,z,.002)),r,true)
+ }
+ if(bot){
+  const brass=paint(0xf2ad49,.42),gunmetal=paint(0x42566b,.32);
+  const gear=new T.Shape();
+  for(let j=0;j<48;j++){
+   let angle=tau*j/48,r=j%4<2?.105:.087;
+   gear[j?'lineTo':'moveTo'](cos(angle)*r,sin(angle)*r)
+  }
+  gear.closePath();
+  const cog=new T.ExtrudeGeometry(gear,{depth:.024,bevelSize:.002,bevelThickness:.002,bevelSegments:1});
+  for(const s of [-1,1]){
+   // The coat shader opens matching circular windows on both flanks.
+   let panel=group(back,s*.548,.005,-.115);panel.rotation.y=s*PI/2;
+   disc(panel,black,.19,.102,-.091);
+   ring(panel,gunmetal,.158,.028,-.012);
+   ring(panel,silver,.167,.017,.018);
+   ring(panel,steel,.186,.008,.014);
+   for(let k=0;k<6;k++){
+    const a=tau*k/6;
+    disc(panel,gunmetal,.009,.011,.034,.168*cos(a),.168*sin(a))
+   }
+   for(let i=0;i<2;i++){
+    let x=(i?.068:-.047)*s,y=i?-.047:.037,rotor=group(panel,x,y,-.034);
+    rotor.scale.setScalar(i?.58:.86);mesh(rotor,cog,i?steel:brass);
+    disc(rotor,gunmetal,.055,.019,.024);disc(rotor,silver,.022,.011,.038);
+    wheels.push([rotor,(i?-1.48:1)*s])
+   }
+   const eye=group(head,s*.215,.002,faceZ(.215,.002));
+   eye.rotation.y=s*.45;
+   ring(eye,gunmetal,.063,.012,.002);
+   orb(eye,hot,0,0,.031,.048,.052,.024);
+   orb(eye,silver,-.015,.015,.053,.009);
+   const socket=group(head,s*.375,-.134,faceZ(.375,-.134));
+   socket.rotation.y=s*.85;
+   disc(socket,gunmetal,.067,.03,.007);ring(socket,silver,.052,.009,.025);
+   cable(head,gunmetal,[[s*.38,-.134,socket.position.z],[s*.427,-.197,.737],[s*.355,-.324,.722],[s*.3,-.4,.652]],.027);
+   for(let i=0;i<3;i++)cable(back,gunmetal,[-1,0,1].map(k=>at(s*(1.55+.11*k),-.51-.062*i,.003)),.015)
+  }
+  for(let i=0;i<3;i++)cable(back,i===1?cyan:gunmetal,[-2,-1,0,1,2].map(k=>at(.14*k,-.27+.09*i,.002)),.02);
+  return t=>{for(let [o,v] of wheels)o.rotation.z=t*v+.06*sin(t*4);hot.emissiveIntensity=.48+.23*sin(t*3.3)}
+ }
+ if(neon){
+  const purple=paint(0x6f35eb,.25,.36);
+  for(let s of [-1,1]){
+   let deck=group(back,s*.566,0,-.123);deck.rotation.y=s*PI/2;
+   disc(deck,black,.203,.05,-.01);
+   ring(deck,purple,.192,.014,.015);
+   ring(deck,cyan,.138,.008,.018);
+   let dial=group(deck);wheels.push([dial,s]);
+   for(let j=0;j<3;j++){
+    const a=j*tau/3;
+    mesh(dial,new T.TorusGeometry(.166,.008,6,16,1.42),hot,0,0,.022).rotation.z=a;
+    orb(dial,cyan,.166*cos(a),.166*sin(a),.023,.014)
+   }
+   ring(deck,hot,.09,.013,.023);
+   orb(deck,purple,0,0,.01,.074,.074,.03);
+   orb(deck,cyan,0,0,.033,.041,.041,.02);
+   for(const [m,pts] of [
+    [cyan,[[1.36,.036],[1.36,.163],[1.17,.228],[1.17,.313]]],
+    [hot,[[1.75,.055],[1.77,.164],[1.99,.248],[2.01,.365]]],
+    [cyan,[[1.58,-.305],[1.58,-.429],[1.82,-.533],[1.83,-.663]]],
+    [hot,[[1.26,-.255],[.99,-.385],[.82,-.54],[.76,-.647]]],
+    [cyan,[[1.32,-.135],[.74,-.128],[.50,.085],[.04,.141]]],
+    [purple,[[1.05,-.304],[.6,-.3],[.41,-.131],[.03,-.105]]]
+   ]){
+    const path=pts.map(([a,z])=>at(s*a,z,.012));
+    cable(back,black,path,.024);
+    cable(back,m,pts.map(([a,z])=>at(s*a,z,.032)),.008);
+    orb(back,m,...path.at(-1),.03);
+    let ray=orb(back,m,0,0,0,.014);ray.castShadow=false;
+    dots.push([ray,new T.CatmullRomCurve3(pts.map(([a,z])=>new V(...at(s*a,z,.042)))),dots.length*.21])
+   }
+   const brow=[[.088,.264],[.16,.211],[.25,.206],[.332,.132]];
+   const line=brow.map(([x,y])=>[s*x,y,faceZ(x,y)+.008]);
+   cable(head,black,line,.026);
+   cable(head,cyan,line.map(([x,y,z])=>[x,y,z+.02]),.01);
+   orb(head,hot,...line.at(-1),.023)
+  }
+  return t=>{
+   for(let [o,s] of wheels)o.rotation.z=-s*t*1.5;
+   for(let [o,c,f] of dots)c.getPoint((t*.58+f)%1,o.position);
+   hot.emissiveIntensity=.73+.36*sin(4.5*t);cyan.emissiveIntensity=.86+.38*cos(4.5*t)
+  }
+ }
+ const red=paint(0xe92043),melon=paint(0xff6d65),gold=paint(0xffc845,.13,.4),cream=paint(0xfff7cc,.04,.4);
+ belt(-.21,.055,black);
+ for(let z of [-.287,-.133])belt(z,.022,red);
+ for(let s of [-1,1]){
+  // Two padded pouches in the shape of little festival crackers.
+  const pack=group(back,s*.573,.125,-.208);
+  pack.rotation.z=-s*.245;
+  for(let i=-1;i<=1;i++){
+   const rod=group(pack,0,0,.118*i);
+   mesh(rod,new T.CylinderGeometry(.069,.069,.345,14),i?red:melon);
+   for(let k of [-1,1]){
+    orb(rod,melon,0,k*.172,0,.069,.023,.069);
+    mesh(rod,new T.CylinderGeometry(.070,.070,.023,14),gold,0,k*.141,0)
+   }
+  }
+  orb(pack,black,s*.046,0,0,.052,.047,.214);
+  mesh(pack,new T.BoxGeometry(.022,.105,.106),gold,s*.1).rotation.x=PI*.25;
+  const brow=orb(head,cream,s*.215,.035,faceZ(.215,.035)+.035,.088,.023,.024);
+  brow.rotation.order='YXZ';brow.rotation.y=s*.42;brow.rotation.z=s*.27
+ }
+ cable(back,black,[[.11,.536,-.2],[.15,.591,-.24],[.076,.659,-.264],[-.075,.63,-.25]],.017);
+ const pom=group(back,-.075,.63,-.25);
+ orb(pom,cream,0,0,0,.04);
+ for(let i=0;i<3;i++)orb(pom,i?gold:melon,0,0,0,.016,.088,.016).rotation.z=i*PI/3;
+ return t=>{pom.scale.setScalar(.9+.19*sin(19*t));pom.rotation.z=2*t}
+}
 // Only the active outfit is attached to the player. Reuse meshes between visits.
 const wardrobe=(()=>{
  const looks=[
@@ -9019,9 +9299,13 @@ const wardrobe=(()=>{
   {name:'猪古力',fur:0x642a19,rim:0x481a13,snout:0x8b3c24,gloss:.23},
   {name:'猪猪罐',fur:0xe9a321,rim:0xc67413,snout:0xf4ae25,gloss:.29,metal:.30},
   {name:'猪宝',fur:0xf88aab,rim:0xcd3470,snout:0xff7999,gloss:.36},
-  {name:'觉醒猪',fur:0xff93b2,rim:0xf331a4,snout:0xff548a}
+  {name:'觉醒猪',fur:0xff93b2,rim:0xf331a4,snout:0xff548a},
+  {name:'打碟猪'},{name:'黑客猪'},
+  {name:'机械猪',fur:0xcbd2dc,rim:0x63768b,snout:0x997f95,gloss:.37,metal:.22},
+  {name:'赛博朋克猪',fur:0x241b52,rim:0xff3491,snout:0xfa367b,gloss:.31,metal:.14},
+  {name:'爆破小猪'},{name:'电锯猪'}
  ];
- const pages=[['经典',0],['头饰',5],['奇幻',10],['光泽',17]];
+ const pages=[['经典',0],['头饰',5],['奇幻',10],['光泽',17],['科技',22]];
  const bright=ink.clone();bright.color.set(0xfff5db);
  const stalks=ears.map(({hinge})=>{
   const parts=[];hinge.traverse(o=>{if(o.isMesh)parts.push([o,o.material===pink])});return parts
@@ -9041,6 +9325,7 @@ const wardrobe=(()=>{
   if(id===16)tick=dressKitty(head,back);
   if(id===19)tick=coinSlot(back);
   if(id===21)tick=awaken(head,back);
+  if(id>=22&&id<=27)tick=(id>=24&&id<=26?dressTech:dressMusic)(id,head,back);
   return {head,back,tick,fur:part(spec.fur,peach),rim:part(spec.rim,pink),snout:part(spec.snout,nose)}
  }
  function paint(id){
@@ -9072,9 +9357,10 @@ const wardrobe=(()=>{
   let section=pages.length-1;while(id<pages[section][1])section--;
   $('skinName').textContent=looks[id].name;
   $('skinCount').textContent=(id+1)+' / '+looks.length;
+  picker.selectedIndex=section;
   tabs.forEach((el,i)=>el.setAttribute('aria-pressed',String(i===section)))
  }
- function jumpTo(section){browse(pages[section][1]-state.preview)}
+ function jumpTo(section){if(!pages[section])return;browse(pages[section][1]-state.preview)}
  function enter(){
   clearPads();keys.clear();$('moods').hidden=true;
   hiding.showBack=0;
@@ -9097,6 +9383,11 @@ const wardrobe=(()=>{
   el.onpointerdown=e=>{if(e.button===0){e.preventDefault();action()}};
   el.onclick=e=>{if(e.detail===0)action()}
  }
+ const picker=document.createElement('select');
+ picker.id='lookPicker';picker.setAttribute('aria-label','外观分类');
+ pages.forEach(([label],i)=>picker.add(new Option('分类 · '+label,i)));
+ picker.onchange=()=>{jumpTo(picker.selectedIndex);picker.blur()};
+ $('closet').appendChild(picker);
  const tabs=pages.map(([label],i)=>{
   let el=document.createElement('button');el.type='button';
   el.innerHTML='<kbd>'+(i+1)+'</kbd>'+label;el.setAttribute('aria-keyshortcuts',i+1);
