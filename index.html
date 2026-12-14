@@ -4385,16 +4385,18 @@ scene.add(ambient,sun,sun.target);
 sun.castShadow=true;Object.assign(sun.shadow.camera,{left:-21,right:21,top:21,bottom:-21,near:.1,far:130});sun.shadow.mapSize.setScalar(touch?1024:2048);sun.shadow.bias=-.00025;sun.shadow.normalBias=.022;
 const rim=new T.DirectionalLight(0xd5edff,.6);rim.position.set(-3,2,-2);scene.add(rim);
 // A level basin keeps the wet surface horizontal on the hillside.
-const mudX=-3.4,mudZ=-5.6,mudY=-.89;
-function mudEdge(a){return 1+.071*sin(3*a+.3)+.054*cos(5*a)+.03*sin(8*a)}
-function mudRadius(x,z){
- let u=(x-mudX)/3.65,v=(z-mudZ)/3.15;
- return hypot(u,v)/mudEdge(Math.atan2(v,u))
+const mudX=-4.45,mudZ=-6.12,mudY=0,waterX=4.45,poolHalf=2.52;
+// A square footprint with a small radius at the four corners.
+function poolDistance(x,z){
+ let u=abs(x)/poolHalf-.89,v=abs(z)/poolHalf-.89;
+ return .89+min(0,max(u,v))+hypot(max(0,u),max(0,v))
 }
+function mudRadius(x,z){return poolDistance(x-mudX,z-mudZ)}
+function pond(x,z){return poolDistance(x-waterX,z-mudZ)}
 function mudPoint(a,r,y){
- return new V(mudX+3.65*cos(a)*r*mudEdge(a),y,mudZ+3.15*sin(a)*r*mudEdge(a))
+ let d=r*poolHalf/max(abs(cos(a)),abs(sin(a)));
+ return new V(mudX+d*cos(a),y,mudZ+d*sin(a))
 }
-function pond(x,z){return hypot((x-4.21)/2.58,(z+5.8)/2.07)}
 function trailX(z){return 1.5+1.5*cos((z+28)*PI/17.4)+1.28*sin((z+10.6)*.361)}
 function trailWear(x,z){
  if(z> -9.2||z< -31.6||abs(x)>11)return 0;
@@ -4404,23 +4406,23 @@ function trailWear(x,z){
  return g*max(1-T.MathUtils.smoothstep(lane,.52,1.91+.26*sin(2*z)),1-T.MathUtils.smoothstep(base,1.96,3.6),.85*(1-T.MathUtils.smoothstep(side,.48,1.58)))
 }
 function height(x,z){
- let basin=hypot((x-mudX)/3.65,(z-mudZ)/3.15);
- if(basin<1.13)return mudY-.325*(1-T.MathUtils.smoothstep(mudRadius(x,z),.46,1.01));
+ let edgeDist=max(abs(x)-10.8,abs(z+1.9)-10.7);
+ if(edgeDist<=0){
+  let r=poolDistance(abs(x)-waterX,z-mudZ);
+  return -.33*(1-T.MathUtils.smoothstep(r,.55,1))
+ }
  let d=hypot(x,z),u=clamp((d-3)/24),edge=max(abs(x),abs(z));
  let hill=(.24+.76*u*u*(3-2*u))*(2.25*sin(x*.089)*cos(z*.101)+1.65*sin(z*.145+x*.039)+1.22*sin(x*.164+z*.06)+.34*sin(z*.34-x*.17)) + max(0,edge-135)**2*.022;
- let ground=mix(0,mix(mudY,hill,T.MathUtils.smoothstep(basin,1.34,2.06)),T.MathUtils.smoothstep(pond(x,z),1.35,1.78));
- ground-=.253*(1-T.MathUtils.smoothstep(pond(x,z),.45,.955));
+ let ground=hill;
  if(z< -11.7&&z> -44.3){
   let radius=hypot((x-3)*1.13,z+28);
   ground=mix(ground,7.45+.19*cos(.33*x),1-T.MathUtils.smoothstep(radius,2.55,16.28))
  }
- return mix(-.48,ground,T.MathUtils.smoothstep(hypot(x+4.72,z-.45),2.19,3.42))
+ return ground*T.MathUtils.smoothstep(edgeDist,0,6.5)
 }
 function pigGround(x,z,size){
  let floor=height(x,z);
- if(size>=1)return floor;
- if(pond(x,z)<.95)return max(floor,(.085-.32*size)*(1-T.MathUtils.smoothstep(pond(x,z),.81,.95)));
- if(mudRadius(x,z)<1.05)return max(floor,mudY-.314*size);
+ if(size<1)return max(floor,-.313*size);
  return floor
 }
 const player=group(),body=group(player,0,.72),face=group(body);
@@ -4636,39 +4638,41 @@ for(let i=0;i<pos.count;i++){
 }
 land.setAttribute('color',new T.Float32BufferAttribute(colors,3));land.computeVertexNormals();
 mesh(scene,land,new T.MeshLambertMaterial({vertexColors:true})).castShadow=false;
-function buildPool(){
- const pts=[],rgb=[],faces=[],n=96;
- let bands=[[0,0x915638,.014],[.53,0xa96843,.014],[.86,0x995834,.014],[.94,0x81482d,.014],[.97,0xbb7a45,.052],[1.04,0xd59d5d,.046],[1.12,0xa0713d,.009]];
- bands.forEach(([r,tint,y],j)=>{
-  for(let i=0;i<n;i++){
-   let a=tau*i/n,p=mudPoint(a,r,mudY+y);
-   pts.push(p.x,max(p.y,height(p.x,p.z)+.012),p.z);
-   rgb.push(...color(tint).multiplyScalar(1+r*.08*sin(a*9)).toArray());
-   if(!j)continue;
-   let k=i+j*n,m=j*n+(i+1)%n;
-   faces.push(k-n,m,k,k-n,m-n,m)
-  }
- });
- const geo=new T.BufferGeometry();
- geo.setAttribute('position',new T.Float32BufferAttribute(pts,3));
- geo.setAttribute('color',new T.Float32BufferAttribute(rgb,3));
- geo.setIndex(faces);geo.computeVertexNormals();
- mesh(scene,geo,new T.MeshStandardMaterial({vertexColors:true,roughness:.46})).castShadow=false;
- const foam=matte(0xe3af76);
- const wet=matte(0x784029);wet.roughness=.29;
- for(let i=0;i<11;i++){
-  let a=2.4*i,p=mudPoint(a,.78+.08*cos(9*a),mudY);
-  let lump=ball(scene,wet,p.x,mudY-.025,p.z,.15+.07*sin(a),.08,.11);
-  lump.rotation.y=a;ball(scene,wet,p.x+.16,mudY,p.z+.1,.057,.035,.054)
+// Raised shoreline and a shallow, moving low-poly surface share one grid per pool.
+function makeSurface(x,water){
+ const grid=new T.PlaneGeometry(2.16*poolHalf,2.16*poolHalf,36,36);
+ grid.rotateX(-PI/2);
+ const pos=grid.attributes.position,shades=[],base=[],strength=[];
+ const deep=color(water?0x29adcf:0x955032),shallow=color(water?0x76e2d8:0xba7544);
+ const bank=color(water?0xe9cd91:0xc99451);
+ for(let i=0;i<pos.count;i++){
+  let a=pos.getX(i),b=pos.getZ(i),r=poolDistance(a,b);
+  let rim=T.MathUtils.smoothstep(r,.92,1);
+  let fade=1-T.MathUtils.smoothstep(r,.82,.97);
+  base.push(.018+.049*Math.exp(-((r-.992)**2)/.0018)-.112*T.MathUtils.smoothstep(r,1.016,1.08));
+  strength.push(fade*(water?.021:.011));
+  let c=deep.clone().lerp(shallow,.17+.09*sin(a*3+b)*cos(4*b)+.73*T.MathUtils.smoothstep(r,.45,.93)).lerp(bank,rim);
+  shades.push(...c.toArray())
  }
- for(let i=0;i<15;i++){
-  let a=i*2.4,p=mudPoint(a,.54+.27*sin(7*a),mudY+.014);
-  let spot=ball(scene,foam,p.x,p.y,p.z,.052+.022*cos(i),.005,.025);
-  spot.castShadow=false;
-  if(i%3===0)ball(scene,foam,p.x+.11,p.y,p.z+.07,.024,.004,.017).castShadow=false
+ grid.setAttribute('color',new T.Float32BufferAttribute(shades,3));
+ const surface=mesh(scene,grid,new T.MeshStandardMaterial({vertexColors:true,roughness:water?.29:.51,flatShading:true}),x,0,mudZ);
+ surface.castShadow=false;
+ return t=>{
+  for(let i=0;i<pos.count;i++){
+   let a=pos.getX(i),b=pos.getZ(i);
+   pos.setY(i,base[i]+strength[i]*(.62*sin(3.6*a+2*b+t)+.38*cos(6*b-1.7*a-1.52*t)))
+  }
+  pos.needsUpdate=true
  }
 }
-buildPool();
+const waterSurface=makeSurface(waterX,true),mudSurface=makeSurface(mudX,false);
+waterSurface(0);mudSurface(0);
+const mudLumps=matte(0x814328);
+for(let i=0;i<13;i++){
+ let a=2.4*i,p=mudPoint(a,.78+.08*cos(9*a),0);
+ ball(scene,mudLumps,p.x,-.018,p.z,.15+.07*sin(a),.083,.11).rotation.y=a;
+ ball(scene,0xe1a56a,p.x+.16,.032,p.z+.09,.057,.009,.027).castShadow=false
+}
 const ripples=Array.from({length:22},()=>{
  let ring=mesh(scene,new T.RingGeometry(.94,1,48),new T.MeshBasicMaterial({color:0xffcf95,transparent:true,depthWrite:false}));
  ring.rotation.x=-PI/2;ring.castShadow=ring.receiveShadow=ring.visible=false;
@@ -4694,20 +4698,20 @@ const crowns=Array.from({length:6},()=>{
  return {rim,age:1}
 });
 function waveAt(p,size){
- let r=mudRadius(p.x,p.z);
- if(r>=.91)return;
+ let water=pond(p.x,p.z)<.94,r=water?pond(p.x,p.z):mudRadius(p.x,p.z);
+ if(r>=.94)return;
  let w=ripples[rippleIndex++%ripples.length];
  w.age=0;w.size=min(size,(.94-r)*2.6);
- w.ring.position.set(p.x,mudY+.028,p.z)
+ w.ring.material.color.setHex(water?0xe5ffff:0xffcf95);w.ring.position.set(p.x,water?.05:.034,p.z)
 }
-function sprayFan(p,angle,power,count,spread){
+function sprayFan(p,angle,power,count,spread,water=false){
  for(let i=0;i<count;i++){
   let d=drops[dropIndex++%drops.length],a=angle+range(-spread,spread);
   let speed=range(.84,2.65)*power;
   d.p.copy(p);d.p.y=mudY+.075;
   d.v.set(sin(a)*speed,range(1.85,4.55)*power,cos(a)*speed);
-  d.radius=range(.024,.083)*(.52+.48*power);
-  d.tint.setHex(i%4===0?0xd28b50:i%3===0?0x743b25:0xa55c32)
+  d.radius=(water?range(.034,.097):range(.024,.083))*(.52+.48*power);
+  d.tint.setHex(water?(i%3?0x85eaff:0xecffff):i%4===0?0xd28b50:i%3===0?0x743b25:0xa55c32)
  }
 }
 function splash(p,power,landingHit=false){
@@ -4856,7 +4860,27 @@ function roll(){
  if(!active)ready();
  rollTime=0;down=false;chew=0;turnRate=0
 }
+// Detect immersion rather than horizontal overlap during a jump.
+let inWater=false,lastSplash=-1;
+function waterContact(p,impact){
+ let wet=pond(p.x,p.z)<.84&&p.y<.018;
+ if(wet===inWater)return;
+ inWater=wet;
+ if(elapsed-lastSplash<.14)return;
+ lastSplash=elapsed;
+ let power=wet?.54+.89*impact:.5;
+ let at=new V(waterX+(p.x-waterX)*.86,0,mudZ+(p.z-mudZ)*.86);
+ for(let i=0;i<8;i++){
+  let a=heading+i*PI/4,r=.49+.16*abs(cos(a-heading));
+  let edge=new V(p.x+r*sin(a),0,p.z+r*cos(a));
+  sprayFan(edge,a,power,wet?2+floor(3*impact):2,.45,true)
+ }
+ waveAt(at,1.4*power)
+}
 function wallow(dt){
+ if(abs(player.position.x)<32&&abs(player.position.z)<32){
+  waterSurface(elapsed*2.12);mudSurface(elapsed*.96)
+ }
  updateSpray(dt);
  if(elapsed>=nextBubble){
   nextBubble=elapsed+1.35;
@@ -5185,7 +5209,7 @@ function hay(x,z,a,r){
  for(let part of parts)part.dynamic=true;
  haystacks.push({x,z,r,parts,block:obstacles.at(-1)})
 }
-hay(-6.87,3.5,.3,1.01);hay(-5.72,3.25,1,.67);hay(6.9,-8.7,.73,1.05);hay(5.63,-8.98,.1,.72);
+hay(-6.04,4.03,.3,1.73);
 // Three serving places. Reserve real objects only, never copy an item from the trough.
 const trough={x:5.97,z:5.76,y:height(5.97,5.76),slots:[],ringAt:-100};
 const bell=group(scene,7.96,height(7.96,3.0),3.0);
@@ -5230,9 +5254,9 @@ function hidePose(dt){
  let f=T.MathUtils.smoothstep(h.t,.17,.97),curl=sin(PI*f);
  heading=player.rotation.y=h.angle+h.delta*T.MathUtils.smoothstep(h.t,0,.38);
  let p=player.position;
- body.position.set(0,mix(.732,height(pile.x,pile.z)-p.y+pile.r*.54,f)-.115*curl,h.dist*f);
+ body.position.set(0,mix(.732,height(pile.x,pile.z)-p.y+min(.75,pile.r*.54),f)-.115*curl,h.dist*f);
  body.rotation.set(.34*pulse(h.t,.08,.35,.72,.98),0,.042*sin(26*h.t)*curl);
- body.scale.setScalar(1-(1-.72*pile.r)*f);
+ body.scale.setScalar(mix(1,min(1,.72*pile.r),f));
  phase+=dt*15;stride=.51*curl;poseSkin(sin(phase));
  tail.rotation.x=.19*sin(elapsed*5);
  let wave=.078*sin(h.t*34)*curl;
@@ -5241,7 +5265,7 @@ function hidePose(dt){
  if(h.t===1&&!h.out&&!h.hidden){
   h.hidden=true;body.visible=false;
   h.curl=tail.clone();player.add(h.curl);
-  h.curl.position.set(0,height(pile.x,pile.z)-p.y+.89*pile.r,h.dist-.76*pile.r)
+  h.curl.position.set(0,height(pile.x,pile.z)-p.y+.68*pile.r,h.dist-.84*pile.r)
  }
  if(h.curl)h.curl.rotation.x=.18*sin(elapsed*5);
  if(h.out&&h.hidden){
@@ -5371,17 +5395,12 @@ function tableStep(pig,dt){
 }
 // Sky-blue shallows with sand, stones, small reeds and reflected streaks.
 {
- let x=4.21,z=-5.8,y=.045;
- let disc=new T.CylinderGeometry(1,1,.048,40);
- farmPart(disc,0xe8c689,x,y-.014,z,2.58,1,2.07);
- farmPart(disc,0x65e2db,x,y+.005,z,2.39,1,1.89);
- farmPart(disc,0x39b9da,x,y+.016,z,2.08,1,1.58);
- for(let i=0;i<12;i++){
-  let a=i*2.4;
-  farmPart(pebble,0xd1ffff,x+1.53*cos(a),y+.05,z+1.05*sin(a),.11+i%3*.108,.012,.046);
-  farmPart(pebble,i%2?0xaaa692:0xe3d4b3,x+2.46*cos(a),y+.02,z+1.98*sin(a),.16+i%3*.055,.136,.185,a)
+ for(let i=0;i<16;i++){
+  let a=2.4*i,d=poolHalf/max(abs(cos(a)),abs(sin(a)));
+  farmPart(pebble,0xcaffff,waterX+1.85*cos(a),.042,mudZ+1.74*sin(a),.089+i%3*.094,.011,.045);
+  farmPart(pebble,i%2?0xaaa692:0xe3d4b3,waterX+d*cos(a),.04,mudZ+d*sin(a),.13+i%3*.05,.13,.165,a)
  }
- for(let i=0;i<15;i++)farmPart(trunk,0x7da641,x+1.76+.35*sin(i),y+.15,z-1.24+.15*cos(i*3),.045,.51+.25*sin(6*i),.047,i,cos(i)*.43)
+ for(let i=0;i<14;i++)farmPart(trunk,0x7da641,waterX+2.36+.13*sin(i),.19,mudZ-1.43+.47*cos(i*3),.04,.51+.25*sin(6*i),.047,i,cos(i)*.43)
 }
 // A forked flowering tree with broad, staggered shelves of blossom.
 const beacon=new V(-5.75,height(-5.75,-13.3),-13.3);
@@ -5410,9 +5429,9 @@ const beacon=new V(-5.75,height(-5.75,-13.3),-13.3);
 }
 registerTree(beacon.x,beacon.y,beacon.z,3.1,batches.get(homeBloom),0xff92ad,1.54);
 // The bed has a fixed rim. Only descending feet crossing the inner fabric load it.
-const bed={x:-4.72,z:.45,r:1.72,age:1,load:0};
+const bed={x:-5.16,z:.04,r:1.72,age:1,load:0};
 bed.y=height(bed.x,bed.z)+.51;
-const matGeo=new T.CircleGeometry(1.63,48);matGeo.rotateX(-PI/2);
+const matGeo=new T.RingGeometry(0,1.63,48,12);matGeo.rotateX(-PI/2);
 const fabric=mesh(scene,matGeo,0x246481,bed.x,bed.y,bed.z);
 const bedRing=mesh(scene,new T.TorusGeometry(1.69,.149,10,52),0x43c4b4,bed.x,bed.y,bed.z);
 bedRing.rotation.x=PI/2;
@@ -5424,19 +5443,39 @@ for(let i=0;i<12;i++){
  farmPart(pebble,0xffca65,bed.x+1.69*sin(a),bed.y+.129,bed.z+1.69*cos(a),.094,.039,.093)
 }
 obstacles.push({x:bed.x,z:bed.z,r:bed.r,h:.55,rockTop:bed.y,bed:true});
+const stripeRest=targetRing.geometry.attributes.position.array.slice();
+function flexBed(dip){
+ let pos=matGeo.attributes.position,ring=targetRing.geometry.attributes.position;
+ function sag(x,z){
+  let r=hypot(x,z),d=hypot(x-bed.dx,z-bed.dz);
+  return dip*(1-T.MathUtils.smoothstep(r,max(.72,bed.contact),1.63))*Math.exp(-1.12*d*d)
+ }
+ for(let i=0;i<pos.count;i++)pos.setY(i,-sag(pos.getX(i),pos.getZ(i)));
+ for(let i=0;i<ring.count;i++)ring.setZ(i,stripeRest[3*i+2]+sag(ring.getX(i),ring.getY(i)));
+ ring.needsUpdate=pos.needsUpdate=true;matGeo.computeVertexNormals()
+}
 function springBed(p,dt,hit){
- if(hit){bed.age=0;bed.load=1;sound(185,98,.1)}
- bed.age+=dt;
- let u=clamp(bed.age/.185),dip=.26*sin(PI*u);
- if(u===1)dip=0;
- let pos=matGeo.attributes.position;
- pos.setY(0,-dip);pos.needsUpdate=true;matGeo.computeVertexNormals();
- targetRing.position.y=bed.y+.012-.61*dip;
+ if(hit){
+  bed.age=0;bed.load=1;bed.dx=p.x-bed.x;bed.dz=p.z-bed.z;
+  bed.contact=hypot(bed.dx,bed.dz);
+  let force=clamp(hit/10.6),center=1-.23*T.MathUtils.smoothstep(bed.contact,.78,1.43);
+  bed.depth=(.21+.147*force)*center;
+  bed.exit=(9.93+.67*force)*center;
+  bed.down=clamp(2.15*bed.depth/hit,.084,.15);
+  bed.up=2.15*bed.depth/bed.exit;
+  sound(185,98,.1)
+ }
  if(!bed.load)return;
- if(hypot(p.x-bed.x,p.z-bed.z)>1.46){bed.load=0;return}
- p.y=bed.y-dip;
- if(u===1){
-  bed.load=0;airborne=true;verticalSpeed=10.6;verticalKick(10.6);
+ bed.age+=dt;
+ let down=bed.age<bed.down;
+ let u=clamp(down?bed.age/bed.down:1-(bed.age-bed.down)/bed.up);
+ // Smooth reversal at maximum load. Match the tangent to free flight at lift-off.
+ let dip=bed.depth*u*(2.15-1.3*u+.15*u*u);
+ flexBed(dip);p.y=bed.y-dip;
+ if(!down&&u===0){
+  let extra=bed.age-bed.down-bed.up;
+  bed.load=0;airborne=true;verticalSpeed=bed.exit-18*extra;
+  p.y+=extra*(bed.exit-9*extra);verticalKick(bed.exit);
   sound(270,740,.2)
  }
 }
@@ -5871,13 +5910,13 @@ melonGeo.setAttribute('color',new T.Float32BufferAttribute(melonRGB,3));
 function wholeMelon(x,z,r){
  let fruit=group(scene,x,height(x,z)+r,z);fruit.rotation.y=x;
  let o={g:fruit,r,state:'loose',hits:0,wobble:0};wholeMelons.push(o);
- growVine(o,x===2.48?3.46:x===-4.25?-1.83:x===7.85?.13:x);
+ growVine(o,x===2.48?3.46:x===-3.88?-1.83:x===7.85?.13:x);
  ball(fruit,foodMat,0,0,0,r,r,r,melonGeo);
  tube(fruit,0x577933,[[0,r*.97,0],[.018,r+.044,0],[.064,r+.064,0]],.019)
 }
-for(let [x,z] of [[-2.5,.35],[1.57,.64],[3.4,-1.45],[-4.35,4.67],[7.3,-3.7]])scatterFood('slice',x,z,x*.53);
-for(let [x,z] of [[.48,-2.68],[-6.66,1.98],[4.58,2.81],[-6.8,-2.1],[5.65,-2.68]])scatterFood('potato',x,z,z*.36);
-for(let [x,z] of [[2.14,-.94],[-1.04,2.92],[5.12,.18],[-7.21,-.47],[1.21,4.31]])scatterFood('sweet',x,z,x*.4);
+for(let [x,z] of [[-2.5,.35],[1.57,.64],[3.4,-1.45],[-3.86,5.55],[7.3,-3.7]])scatterFood('slice',x,z,x*.53);
+for(let [x,z] of [[.48,-2.68],[-7.69,1.77],[4.58,2.81],[-6.8,-2.1],[5.65,-2.68]])scatterFood('potato',x,z,z*.36);
+for(let [x,z] of [[2.14,-.94],[-1.04,2.92],[5.12,.18],[-7.72,-.47],[1.21,4.31]])scatterFood('sweet',x,z,x*.4);
 
 // Keep the original instance matrices as rest poses, including the short stems.
 function shiftPart(part,x,z,remove=false){
@@ -6520,7 +6559,13 @@ function move(dt){
  p.x=clamp(p.x,-149,149);p.z=clamp(p.z,-149,149);
  let hitBed=airborne&&verticalSpeed<0&&p.y>=bed.y&&nextY<=bed.y&&hypot(p.x-bed.x,p.z-bed.z)<1.43;
  let ground=height(p.x,p.z),floorY=max(ground,support);
+ waterContact({x:p.x,z:p.z,y:airborne?nextY:ground},airborne?clamp(-verticalSpeed/6):0);
  if(onRock&&p.y>floorY+.01)airborne=true;
+ let hitSpeed=0,contactTime=dt;
+ if(hitBed){
+  hitSpeed=sqrt(verticalSpeed**2+2*gravity*(p.y-bed.y));
+  contactTime=max(0,dt-(hitSpeed+verticalSpeed)/gravity)
+ }
  if(airborne){
    verticalSpeed-=gravity*dt;
    p.y=nextY;
@@ -6528,12 +6573,12 @@ function move(dt){
      let impact=clamp(-verticalSpeed/6);
      if(impact>.45&&mudRadius(p.x,p.z)<.92)splash(p,impact*1.12,true);
      airborne=false;verticalSpeed=0;landing.v-=3.8*impact;
-     verticalKick(6*impact);
+     if(!hitBed)verticalKick(6*impact);
      if(held)gripPitch.v-=3*impact
    }
  }
  if(!airborne)p.y=floorY;
- springBed(p,dt,hitBed);
+ springBed(p,contactTime,hitSpeed);
  onRock=!airborne&&support>ground;
  groundGap=p.y-ground;
  blob.position.y=.019-groundGap;soft.opacity=1/(1+2.5*groundGap);
@@ -6568,14 +6613,14 @@ const pigRest=pigSkin.attributes.position.array,pigWeights=bakeSkin(pigSkin,pigR
 const pigNose=sculpt(noseField,[44,30,21],.01,[-.213,-.143,-.097]);
 // A separate, pear-round field with a broad low belly and four small hoof nubs.
 function plumpSkin(x,y,z){
- let w=.794-.067*y-.039*z*z;
- let core=(sqrt((x/w)**2+abs((y-.093+.041*z)/.753)**2.25+abs((z+.01)/.886)**2.23)-1)*.74;
+ let w=.876-.047*y-.018*z*z;
+ let core=(sqrt((x/w)**2+abs((y-.148+.026*z)/.835)**2.09+abs((z+.01)/.904)**2.1)-1)*.74;
  if(y>-.28)return core;
  let u=abs(x)-.32,v=abs(z)-.413;
  let foot=(sqrt((u/.134)**2+((y+.634)/.177)**2+(v/.136)**2)-1)*.14;
  return blend(core,foot,.055)
 }
-const plumpMesh=sculpt(plumpSkin,[51,55,58],.033,[-.825,-.866,-.94]);
+const plumpMesh=sculpt(plumpSkin,[57,59,59],.033,[-.923,-.866,-.96]);
 const plumpRest=plumpMesh.attributes.position.array,plumpWeights=bakeSkin(plumpMesh,plumpRest);
 for(let i=0;i<plumpWeights.length;i++){
  let k=i*3;
@@ -6600,12 +6645,22 @@ function fitPlumpFace(part){
  part('muzzle').position.set(0,-.007,front(0,-.007)+.014);
  part('muzzle').scale.setScalar(1.12);
  part('mouth').position.set(0,-.24,front(0,-.18)+.12);
- part('curl').position.set(0,.535,-.656)
+ part('curl').position.set(0,.57,-.787)
 }
 muzzle.name='muzzle';body.name='torso';hide.name='skin';face.name='face';tail.name='curl';mouth.name='mouth';
 eyes.forEach((eye,i)=>eye.name='eye'+i);
 ears.forEach((ear,i)=>ear.hinge.name='ear'+i);
-for(let [x,z,size,yaw0,plump=false] of [[-4.25,-5.7,2,1.4],[.1,-6,.95,-.9],[5.3,-1.36,.97,2.2],[-3.9,4.93,.91,-1.3],[3.29,4.69,1,-2.5],[-1.69,-1.26,.25,1.2],[-7.51,.23,1.08,1.6],[4.82,-7.22,1.03,2.3],[-1.95,-8.66,.66,1],[6.61,2.39,1.14,-1],[-2.2,3.65,1.16,1.91,true]]){
+// One small and one large ordinary pig per herd. The round resident is separate.
+const regularSize=()=>.84+Math.random()*.32;
+const residents=[
+ [-4.25,-5.7,1.39+Math.random()*.11,1.4],[.1,-6,regularSize(),-.9],
+ [5.3,-1.36,regularSize(),2.2],[-3.58,4.74,regularSize(),-1.3],
+ [3.29,4.69,regularSize(),-2.5],[-1.69,-1.26,.25+Math.random()*.1,1.2],
+ [-7.53,.23,regularSize(),1.6],[4.82,-7.22,regularSize(),2.3],
+ [-1.95,-8.66,.56+Math.random()*.18,1],[6.61,2.19,regularSize(),-1],
+ [-1.12,3.36,1.96,1.91,true]
+];
+for(let [x,z,size,yaw0,plump=false] of residents){
  const root=player.clone(),part=name=>root.getObjectByName(name);
  scene.add(root);root.scale.setScalar(size);
  root.position.set(x,pigGround(x,z,size),z);root.rotation.y=yaw0;
@@ -6745,7 +6800,7 @@ function pursuitAngle(pig,dx,dz,d){
   let x=o.x-p.x,z=o.z-p.z,along=x*u+z*v;
   if(along<=0||along>=first)continue;
   let cross=x*v-z*u;
-  if(abs(cross)<o.r+.84*pig.root.scale.x){hit=o;side=cross;first=along}
+  if(abs(cross)<o.r+(pig.plump?.91:.84)*pig.root.scale.x){hit=o;side=cross;first=along}
  }
  if(!hit){pig.detour=null;return angle}
  if(pig.detour!==hit){pig.detour=hit;pig.passSide=side>0?-1:1}
@@ -6825,7 +6880,7 @@ function walkHerd(dt){
   avoid(player.position,.85*(1+root.scale.x));
   for(let other of herd)if(other!==pig)avoid(other.root.position,.795*(root.scale.x+other.root.scale.x));
   if(returning||blocked||seeking||following||visit){
-   for(let o of obstacles)avoid(o,o.r+(following?.65:.75)*root.scale.x);
+   for(let o of obstacles)avoid(o,o.r+(pig.plump?.9:following?.65:.75)*root.scale.x);
    if(blocked)speed=0
   }
   if(returning||following||visit){
@@ -7203,7 +7258,7 @@ function update(dt){
  for(let o of treesNear){let d=player.position.distanceTo(o.boundingSphere.center)-o.boundingSphere.radius;o.visible=o.beacon||d<160;o.castShadow=d<40}
  grassAround(player.position.x,player.position.z);lighting(elapsed);boostStatus();hud()
 }
-wholeMelon(2.48,.07,.42);wholeMelon(-4.25,3.52,.38);wholeMelon(7.85,-4.4,.47);
+wholeMelon(2.48,.07,.42);wholeMelon(-3.88,2.3,.38);wholeMelon(7.85,-4.4,.47);
 populate();
 let last=performance.now();
 function frame(t){
