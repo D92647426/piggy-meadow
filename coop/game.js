@@ -568,7 +568,7 @@ function startRoom(){
    room.querySelector('img').src=qr.createDataURL(7,28);
    $('roomHint').textContent=m.local?'把链接或二维码发给朋友，保持此页在前台。':'房主离开后本局会结束。';
    $('roomStop').textContent='结束本局';
-   door.close();document.body.classList.remove('outside');
+   camera.clearViewOffset();yaw=.035;pitch=.324;distance=cameraArm=touch&&innerHeight>innerWidth?8.5:6.45;door.close();document.body.classList.remove('outside');
    if(m.local)party.click()
   })
  }catch{closeGame('浏览器暂时无法连接，请用系统浏览器重试。')}
@@ -578,9 +578,12 @@ window.addEventListener('pageshow',e=>{if(e.persisted)location.reload()});
 document.addEventListener('visibilitychange',()=>{if(ready)send({type:'away',away:document.hidden})});
 door.oncancel=e=>e.preventDefault();
 door.showModal();document.body.classList.add('outside');
+make.blur();
+// Keep the foreground clear for the room invitation.
+for(const n of herd)if(n.plump||n.root.position.distanceTo(camera.position)<3.45)n.root.visible=false;
+camera.setViewOffset(innerWidth,innerHeight,innerWidth>innerHeight*1.25?.16*innerWidth:0,innerWidth>innerHeight*1.25?0:.16*innerHeight,innerWidth,innerHeight);
 make.onclick=startRoom;
 $('newGame').href=location.pathname+location.search;
 if(join)startRoom();
 else if(location.hash.startsWith('#join='))note.textContent='邀请不完整，请复制完整链接。';
-
 })();
