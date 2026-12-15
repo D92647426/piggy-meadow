@@ -198,7 +198,7 @@ body.dressing :is(#hud,#pad){display:none}
 #closet #skinSeries{left:50%;right:auto;transform:translateX(-50%);width:max-content}
 #closet #skinSeries button{flex:none;min-width:75px}
 #lookPicker{display:none}
-@media(max-width:780px),(max-height:460px){
+@media(max-width:840px),(max-height:460px){
  #closet #skinSeries{display:none}
  #closet:not([hidden]){left:50%}
  #lookPicker{display:block;position:absolute;left:50%;transform:translateX(-50%);bottom:calc(100% + 6px);padding:0 16px;height:44px;color:#ffefb7;background:#173b32f5;font:600 16px system-ui;border:1px solid #fffae29e;border-radius:24px;pointer-events:auto;touch-action:manipulation}
@@ -206,6 +206,17 @@ body.dressing :is(#hud,#pad){display:none}
 }
 @media(max-width:360px){#skinCounter{width:80px;font-size:13px}#closet #skinApply{padding:0 10px}}
 @media(max-height:520px){#closet:not([hidden]){padding:4px;bottom:max(8px,env(safe-area-inset-bottom))}#closet button{height:44px;min-width:44px}}
+#closet #duoLooks:not([hidden]){display:contents}
+#closet #duoLooks button{position:absolute;top:50%;margin-top:-24px;background:#173b32f2;padding:3px;border:2px solid #fff6d489;width:48px;height:48px}
+#closet #duoLooks [aria-pressed=true]{background:#ffeaa6;border-color:#fffbe0}
+#duoLooks #pickDila{right:calc(100% + 6px)}
+#duoLooks #pickMilkFrog{left:calc(100% + 6px)}
+#closet #duoLooks svg{width:38px;height:38px;stroke:none;stroke-linecap:butt}
+@media(max-width:840px),(max-height:460px){
+ #closet #duoLooks button{top:auto;bottom:calc(100% + 5px);width:46px;height:46px;min-width:46px}
+ #duoLooks #pickDila{right:calc(50% + 80px)}
+ #duoLooks #pickMilkFrog{left:calc(50% + 80px)}
+}
 #hud.winding :is(#action,#aim,#tip){visibility:hidden}
 #strikeCue:not([hidden]){position:absolute;display:flex;align-items:center;gap:8px;left:50%;top:max(12%,calc(env(safe-area-inset-top) + 62px));transform:translateX(-50%);padding:5px 12px 6px;border-radius:22px;color:#fff6d7;background:#18382dd9;font:650 13px/1.35 system-ui;white-space:nowrap}
 #strikeCue i{display:block;width:76px;height:7px;border-radius:8px;background:#fff3ce42;overflow:hidden}
@@ -216,6 +227,27 @@ body.dressing :is(#hud,#pad){display:none}
 <body>
 <div id="closet" role="group" aria-label="草垛换装" hidden>
  <div id="skinSeries" role="group" aria-label="外观分类"></div>
+ <div id="duoLooks" hidden role="group" aria-label="融合造型">
+  <button type="button" id="pickDila" aria-label="迪拉猪" title="迪拉猪">
+   <svg viewBox="0 0 48 48" aria-hidden="true">
+    <circle cx="24" cy="24" r="22.5" fill="#172d32"/>
+    <circle cx="24" cy="24" r="17.83" stroke="#eaf6fc" stroke-width="7" stroke-dasharray="12.7 15.31" stroke-dashoffset="6.35"/>
+    <circle cx="24" cy="24" r="17.83" stroke="#27c3bc" stroke-width="7" stroke-dasharray="12.7 15.31" stroke-dashoffset="-7.65"/>
+    <g fill="#fffdf5"><circle cx="24" cy="25" r="12.6"/><circle cx="16.8" cy="15" r="4"/><circle cx="31.2" cy="15" r="4"/></g>
+    <ellipse cx="24" cy="29" rx="6.3" ry="4" fill="#ff9c9d"/>
+    <g fill="#172d32"><circle cx="18" cy="23" r="1.9"/><circle cx="30" cy="23" r="1.9"/><circle cx="22" cy="29" r="1"/><circle cx="26" cy="29" r="1"/><circle cx="35" cy="38" r="1.1"/><circle cx="38" cy="35" r="1.1"/></g>
+   </svg>
+  </button>
+  <button type="button" id="pickMilkFrog" aria-label="奶蛙猪" title="奶蛙猪">
+   <svg viewBox="0 0 48 48" aria-hidden="true">
+    <ellipse cx="24" cy="25" rx="21" ry="19.5" fill="#ffd65b"/>
+    <path d="M10 7Q-2 19 12 15M38 7Q50 19 36 15" stroke="#ec930d" stroke-width="3.4" stroke-linecap="round" fill="#ffd65b"/>
+    <g fill="#101612" stroke="#72a34e" stroke-width="1.8"><circle cx="16" cy="22" r="2.5"/><circle cx="32" cy="22" r="2.5"/></g>
+    <ellipse cx="24" cy="30" rx="7.6" ry="5.1" fill="#ff8185"/>
+    <g fill="#421f22"><ellipse cx="21.5" cy="30" rx="1.3" ry="2"/><ellipse cx="26.5" cy="30" rx="1.3" ry="2"/></g>
+   </svg>
+  </button>
+ </div>
  <button id="skinPrev" aria-label="上一个外观"><svg viewBox="0 0 24 24"><path d="m15 5-7 7 7 7"/></svg><kbd>A</kbd></button>
  <div id="skinCounter"><span id="skinName" aria-live="polite"></span><div id="skinCount"></div></div>
  <button id="skinNext" aria-label="下一个外观"><kbd>D</kbd><svg viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></svg></button>
@@ -7721,7 +7753,7 @@ window.addEventListener('keydown',e=>{
  if(e.ctrlKey||e.metaKey||e.altKey||e.isComposing)return;
  if(!wheel.hidden){e.preventDefault();if(!e.repeat)wheelKeys(e);return}
  if(hiding){
-  if(/^Digit[1-9]$/.test(e.code)&&!e.repeat&&!e.ctrlKey&&!e.altKey){wardrobe.jumpTo(+e.code[5]-1);return}
+  if(/^Digit[0-9]$/.test(e.code)&&!e.repeat&&!e.ctrlKey&&!e.altKey){wardrobe.jumpTo((+e.code[5]+9)%10);return}
   if(['KeyA','KeyD','KeyE','Space','ArrowLeft','ArrowRight','Escape'].includes(e.code)){
    e.preventDefault();
    if(e.repeat)return;
@@ -8118,6 +8150,7 @@ hide.material.onBeforeCompile=shader=>{
   if(look==36.)base=mix(vec3(.052,.023,.019),base,smoothstep(-.66,-.59,p.y));
   if(look==38.)base=mix(vec3(.73,.052,.054),base,smoothstep(-.61,-.598,p.y));
   ${chefFabric()}
+  ${milkFrogFabric()}
   vec3 skin=mix(vColor.rgb*base,diffuseColor.rgb*vec3(.54,.416,.248)*vCoat.z,cover.y);
   diffuseColor.rgb=mix(skin,diffuseColor.rgb*vec3(.177,.097,.051)*vCoat.z,cover.x);
  `).replace('#include <roughnessmap_fragment>',`
@@ -10542,6 +10575,135 @@ function dressChef(id,head,back){
   bow.scale.y=1-.71*fold
  }
 }
+// A soft segmented hood around the original face. The black liner is a
+// continuous surface under the panels so even oblique views have real seams.
+function dressDila(head,back){
+ const charcoal=new T.MeshStandardMaterial({color:0x171d27,roughness:.56});
+ const white=matte(0xfffdf8),blush=matte(0xffb8b2);
+ const hood=group(head,0,.026,.612);
+ hood.name='dila-hood';
+ const tint=new T.MeshStandardMaterial({vertexColors:true,roughness:.39});
+ const jade=color(0x21bcb9),frost=color(0xe4eff3);
+ const position=[],tones=[],indices=[];
+ const radius=.549,depth=.22,width=.139,step=tau/8;
+ const lining=mesh(hood,new T.TorusGeometry(radius,width-.007,20,96),charcoal);
+ lining.scale.z=(depth-.01)/(width-.007);
+ // Round the ends of each padded section down into the liner. Keep all
+ // coloured panels in one mesh with shared normals along the long curves.
+ const rows=28;
+ for(let k=0;k<8;k++){
+  const c=k%2?frost:jade,start=position.length/3;
+  for(let i=0;i<=16;i++){
+   let edge=min(i,16-i),f=edge===0?.855:edge===1?.987:1;
+   const a=(k-.5)*step+.021+(step-.042)*i/16;
+   for(let j=0;j<rows;j++){
+    const b=tau*j/rows,r=radius+width*f*cos(b);
+    position.push(r*cos(a),r*sin(a),depth*f*sin(b));
+    tones.push(c.r,c.g,c.b);
+    if(i<16){
+     const u=start+i*rows+j,v=start+i*rows+(j+1)%rows;
+     indices.push(u,u+rows,v,v,u+rows,v+rows)
+    }
+   }
+  }
+ }
+ const shell=new T.BufferGeometry();
+ shell.setAttribute('position',new T.Float32BufferAttribute(position,3));
+ shell.setAttribute('color',new T.Float32BufferAttribute(tones,3));
+ shell.setIndex(indices);shell.computeVertexNormals();
+ mesh(hood,shell,tint);
+ for(const [r,w,z] of [[.435,.016,.132],[.675,.014,.097]]){
+  mesh(hood,new T.TorusGeometry(r,w,8,80),charcoal,0,0,z)
+ }
+ const buds=[];
+ for(const s of [-1,1]){
+  const ear=group(head,.244*s,.276,.791);
+  ear.rotation.y=s*.26;
+  ball(ear,white,0,0,0,.119,.119,.068);
+  ball(ear,blush,0,0,.046,.074,.074,.031);
+  buds.push(ear);
+  const a=-PI/4+s*.09;
+  ball(hood,charcoal,radius*cos(a),radius*sin(a),.219,.032,.032,.017,pigSphere)
+ }
+
+ // An oblique loop is readable from behind and in profile. Follow the live
+ // curl joint rather than adding another animation or a physics body.
+ const rump=group(back),cord=group(rump);
+ cord.name='dila-cord';cord.position.copy(tail.position);
+ const points=[[0,0,0],[0,.047,-.137],[-.033,.114,-.237]];
+ for(let j=0;j<=20;j++){
+  const a=j*tau/20+.38;
+  points.push([.112*cos(a)-.058+.088*j/20,.085+.144*sin(a),-.419+.139*cos(a)])
+ }
+ points.push([.159,.156,-.378],[.187,.151,-.526],[.195,.093,-.61]);
+ const wire=new T.CatmullRomCurve3(points.map(p=>new V(...p)));
+ mesh(cord,new T.TubeGeometry(wire,72,.026,10,false),charcoal);
+ const plug=group(cord,...points.at(-1));
+ plug.rotation.set(-.56,-.12,.86);
+ const pin=matte(0xb8cad3);
+ ball(plug,charcoal,0,0,-.074,.105,.076,.099);
+ const socket=mesh(plug,new T.CylinderGeometry(.081,.081,.076,20),charcoal,0,0,-.13);
+ socket.rotation.x=PI/2;socket.scale.x=1.26;
+ for(const sign of [-1,1]){
+  const x=sign*.051;
+  mesh(plug,new T.CylinderGeometry(.017,.017,.126,10),pin,x,0,-.223).rotation.x=PI/2;
+  ball(plug,pin,x,0,-.286,.017,.017,.017,pigSphere)
+ }
+ const centre=hood.position.clone(),lift=new V();
+ let tuck=0;
+ return (t,dt,busy)=>{
+  const fold=rollTime>=0?abs(sin(body.rotation.z*.5)):0;
+  tuck=mix(tuck,busy?1:crouch.amount,1-Math.exp(-19*dt));
+  hood.position.copy(centre);
+  hood.scale.set(1,.956-.12*tuck,1);
+  if(fold)hood.scale.multiplyScalar(1-.141*fold);
+  // The soft rim rides up at contact. Project the torus onto the vertical
+  // axis without changing the player's support height or roll trajectory.
+  if(rollTime>=0||crouch.amount||busy||windup.pose){
+   hood.updateWorldMatrix(true,false);
+   const e=hood.matrixWorld.elements,q=hypot(e[1],e[5]);
+   const underside=e[13]-radius*q-hypot(width*q,depth*e[9]);
+   const rise=height(e[12],e[14])-underside+.009;
+   if(rise>0)hood.position.copy(head.worldToLocal(lift.set(e[12],e[13]+min(.16,rise),e[14])))
+  }
+  for(let i=0;i<2;i++)buds[i].rotation.x=.31*ears[i].hinge.rotation.x;
+  rump.quaternion.copy(hipPivot.quaternion);
+  cord.quaternion.copy(tail.quaternion);
+  cord.rotateZ(.068*sin(3.2*t+phase));
+  // Curl towards the belly when inverted so the plug clears the ground.
+  cord.rotation.x=mix(cord.rotation.x,-.46,fold*fold);
+  cord.scale.setScalar(1-.24*fold);
+  plug.rotation.x=-.56+.1*sin(3.2*t+phase-.6)
+ }
+}
+function milkFrogFabric(){
+ return `
+  if(look==43.){
+   // The cream patch and split hooves follow the undeformed pig skin.
+   float bib=length(vec2((p.y+.437)/.256,(p.z-.015)/.811));
+   float leg=length(vec2(abs(p.x)-.274,p.z-(p.z>0. ? .515 : -.544)));
+   float cream=(1.-smoothstep(.97,1.02,bib))*smoothstep(.132,.217,leg);
+   base=mix(base,vec3(1.,.835,.534),cream);
+   float hoof=(1.-smoothstep(-.664,-.65,p.y))*smoothstep(.004,.012,abs(abs(p.x)-.274));
+   base=mix(base,vec3(.217,.14,.008),hoof);
+  }`
+}
+// Tint the original bead itself. Blinks, lids and expressions stay on the
+// standard face rig, with no additional eye sockets or mouth geometry.
+function milkIris(){
+ const eye=ink.clone();
+ eye.name='milk-iris';
+ eye.onBeforeCompile=shader=>{
+  shader.vertexShader='varying vec2 beadXY;\n'+shader.vertexShader.replace('#include <begin_vertex>',
+   '#include <begin_vertex>\nbeadXY=position.xy;');
+  shader.fragmentShader='varying vec2 beadXY;\n'+shader.fragmentShader.replace('#include <color_fragment>',`
+   #include <color_fragment>
+   float r=length(beadXY),aa=max(.012,fwidth(r)*.5);
+   diffuseColor.rgb=mix(vec3(.003,.005,.003),vec3(.159,.427,.068),smoothstep(.67-aa,.67+aa,r));
+  `)
+ };
+ return eye
+}
 // Only the active outfit is attached to the player. Reuse meshes between visits.
 const wardrobe=(()=>{
  const looks=[
@@ -10565,9 +10727,10 @@ const wardrobe=(()=>{
   {name:'大象'},{name:'理工猪'},
   {name:'抽象猪',fur:0xffcdb5,rim:0xf795a6,snout:0xf98f9c},{name:'像素猪'},
   {name:'山猪',fur:0x936e5c,rim:0xf38a91,snout:0xff7396},{name:'小猪'},{name:'盛碗猪'},
-  {name:'猪叠猪'},{name:'烤猪',fur:0xb24f2e,rim:0x9f3a27,snout:0xf8827c,gloss:.47},{name:'猪厨'}
+  {name:'猪叠猪'},{name:'烤猪',fur:0xb24f2e,rim:0x9f3a27,snout:0xf8827c,gloss:.47},{name:'猪厨'},
+  {name:'迪拉猪',fur:0xfffdf8,snout:0xff99a3},{name:'奶蛙猪',fur:0xffd65b,rim:0xed930a,snout:0xff8087}
  ];
- const pages=[['经典',0],['头饰',5],['奇幻',10],['光泽',17],['科技',22],['扮演',28],['趣味',32],['百变',34],['搭档',39]];
+ const pages=[['经典',0],['头饰',5],['奇幻',10],['光泽',17],['科技',22],['扮演',28],['趣味',32],['百变',34],['搭档',39],['融合',42]];
  const bright=ink.clone();bright.color.set(0xfff5db);
  const stalks=ears.map(({hinge})=>{
   const parts=[];hinge.traverse(o=>{if(o.isMesh)parts.push([o,o.material===pink])});return parts
@@ -10595,7 +10758,8 @@ const wardrobe=(()=>{
   if(id===38)tick=dressBowl(id,head,back);
   if(id===39)tick=dressStack(id,head,back);
   if(id===40||id===41)tick=dressChef(id,head,back);
-  return {head,back,tick,fur:part(spec.fur,peach),rim:part(spec.rim,pink),snout:part(spec.snout,nose)}
+  if(id===42)tick=dressDila(head,back);
+  return {head,back,tick,iris:id===43?milkIris():null,fur:part(spec.fur,peach),rim:part(spec.rim,pink),snout:part(spec.snout,nose)}
  }
  function paint(id){
   let look=looks[id];
@@ -10606,7 +10770,7 @@ const wardrobe=(()=>{
   outfitTint.value.copy(worn.fur.color);
   hide.material.roughness=look.gloss??.68;hide.material.metalness=look.metal??0;
   hide.geometry=id===35?worn.back.userData.pixelGeo:id===34?(angular??=angularPig()):id===20?(gem??=cutGem()):skinGeo;
-  muzzle.visible=tail.visible=id!==35;
+  muzzle.visible=id!==35;tail.visible=id!==35&&id!==42;
   player.scale.setScalar(id===37?.46:1);
   coat.setLook(id);
   for(let i=0;i<2;i++){
@@ -10615,7 +10779,8 @@ const wardrobe=(()=>{
    for(let node of [eyes[i],previewEyes[i],brow,softEye,spiral])node.traverse(o=>{
     if(o.material===ink||o.material===bright)o.material=dark?bright:ink
    });
-   ears[i].hinge.visible=![16,34,35,36,38].includes(id);
+   eyes[i].children[0].material=worn.iris??(dark?bright:ink);
+   ears[i].hinge.visible=![16,34,35,36,38,42].includes(id);
    for(let [o,rim] of stalks[i])o.material=rim?worn.rim:dark?(looks[1].model??=create(1)).fur:worn.fur
   }
   muzzle.children[0].material=worn.snout;
@@ -10628,6 +10793,8 @@ const wardrobe=(()=>{
   let section=pages.length-1;while(id<pages[section][1])section--;
   $('skinName').textContent=looks[id].name;
   $('skinCount').textContent=(id+1)+' / '+looks.length;
+  $('duoLooks').hidden=id!==42&&id!==43;
+  duo.forEach((button,i)=>button.setAttribute('aria-pressed',String(id===42+i)));
   picker.selectedIndex=section;
   tabs.forEach((el,i)=>el.setAttribute('aria-pressed',String(i===section)))
  }
@@ -10661,9 +10828,12 @@ const wardrobe=(()=>{
  $('closet').appendChild(picker);
  const tabs=pages.map(([label],i)=>{
   let el=document.createElement('button');el.type='button';
-  el.innerHTML='<kbd>'+(i+1)+'</kbd>'+label;el.setAttribute('aria-keyshortcuts',i+1);
+  const digit=(i+1)%10;
+  el.innerHTML='<kbd>'+digit+'</kbd>'+label;el.setAttribute('aria-keyshortcuts',digit);
   bind(el,()=>jumpTo(i));return $('skinSeries').appendChild(el)
  });
+ const duo=[$('pickDila'),$('pickMilkFrog')];
+ duo.forEach((button,i)=>bind(button,()=>browse(42+i-state.preview)));
  bind($('skinPrev'),()=>browse(-1));bind($('skinNext'),()=>browse(1));bind($('skinApply'),()=>leave(true));
  return state
 })();
